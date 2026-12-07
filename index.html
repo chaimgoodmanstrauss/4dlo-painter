@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="4DLO Painter">
-<title>4DLO Painter</title>
+<title>The Four Dimensional Light Orchestra</title>
 <style>
   /* panel styling follows Square Squash (claris-recursion/index.html) */
   :root { --surface:#fff; --bg:#f7f7f8; --border:#e5e7eb; --border-strong:#d1d5db; --text-muted:#6b7280; --text:#16181d; --accent:#4f46e5; }
@@ -19,10 +19,10 @@
   #stage canvas.drag { cursor:grabbing; }
   #panel { width:310px; flex:none; background:var(--surface); padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) 16px; overflow-y:auto;
            touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
-           box-sizing:border-box; border-left:1px solid var(--border); }
-  h1 { font-size:28.5px; line-height:1.15; margin:0 0 22px; font-weight:600; white-space:nowrap; }
+           box-sizing:border-box; border-left:1px solid var(--border); display:flex; flex-direction:column; gap:20px; }   /* more space between sections (user, 2026-12-07) */
+  h1 { font-size:28.5px; line-height:1.15; margin:0 0 2px; font-weight:600; white-space:nowrap; }
   .plate { background:#eef0f3; border:1px solid var(--border); border-radius:10px; padding:7px; box-shadow:inset 0 1px 2px rgba(0,0,0,.06); }
-  .plate + .plate { margin-top:12px; }
+  #panel > * { flex:none; }
 
   /* palette: 5 gradients, one row, as Square Squash's color row */
   #pal { display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; }
@@ -54,16 +54,16 @@
                 font:13px/16px system-ui, sans-serif; text-align:center; opacity:0; transition:opacity .12s; }
   #presets .ib:hover .x { opacity:1; }
   @media (pointer: coarse) { #presets .x { opacity:.8; width:20px; height:20px; line-height:20px; } }
-  #saverow { margin-top:12px; padding:8px; }
+  #saverow { padding:8px; }
   #saverow { grid-template-columns:repeat(5, 1fr); }
   #saverow .ib { padding:7px; }
   #saverow .ib:disabled { opacity:.35; cursor:default; }
   /* 4D roll pad: x = roll 1000 to 0100, y = roll 1000 to 1111; corners labelled with where 1000 goes */
-  #rotrow { display:flex; align-items:center; gap:4px; margin:6px 10px 10px; }
+  #rotrow { display:flex; align-items:center; gap:4px; margin:22px 10px 10px; }
   #rotrow.left { flex-direction:row-reverse; }
   #gui #rotrow .qside { width:auto; height:auto; flex:none; font:600 22px/1 ui-monospace, Menlo, monospace; color:var(--text); background:none; border:1px solid transparent;
                    border-radius:5px; padding:6px 4px; cursor:pointer; }
-  #gui #rotrow .qside:hover { border-color:var(--border-strong); }
+  #gui #rotrow .qside:hover { border-color:var(--accent); color:var(--accent); background:#eef2ff; }   /* looks clickable (user, 2026-12-07) */
   #rollpad { flex:1 1 0; min-width:0; position:relative; aspect-ratio:1; margin:0; border:1px solid var(--border-strong); border-radius:5px; cursor:crosshair; touch-action:none;
              background:#fff linear-gradient(#e5e7eb,#e5e7eb) center/1px 100% no-repeat; }
   #rollpad::after { content:''; position:absolute; inset:0; background:linear-gradient(#e5e7eb,#e5e7eb) center/100% 1px no-repeat; pointer-events:none; }
@@ -86,6 +86,22 @@
                   --name-width:42%; --slider-knob-width:3px; --padding:5px; --spacing:6px; --widget-border-radius:5px; --folder-indent:0px; }
   #gui .lil-gui.root { width:100% !important; }
   #gui .lil-gui.root > .title { display:none; }
+  #gui .nolabel > .name { display:none; }
+  #gui .nolabel > .widget { justify-content:center; }   /* group menu centred (user, 2026-12-07) */
+  #gui .nolabel select { text-align:center; }
+  #genpanel[hidden] { display:none; }
+  #genpanel { position:relative; padding-top:38px; }
+  #genclose { position:absolute; top:6px; left:8px; width:24px; height:24px; border-radius:50%; border:1.5px solid var(--border-strong);
+              background:var(--surface); color:var(--text-muted); font-size:18px; line-height:1; display:grid; place-items:center; padding:0; cursor:pointer; }
+  #genclose:hover { background:var(--bg); color:var(--text); border-color:var(--text-muted); }
+  @media (pointer: coarse) { #genclose { width:36px; height:36px; font-size:24px; } #genpanel { padding-top:50px; } }
+  .genhead { position:absolute; top:8px; left:42px; right:8px; font-weight:600; font-size:18px; }
+  #genlist { max-height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:2px; }
+  #genlist .gen { display:flex; justify-content:space-between; gap:8px; text-align:left; font:inherit; font-size:16.5px; color:var(--text);
+                  background:#fff; border:1px solid transparent; border-radius:5px; padding:5px 8px; cursor:pointer; }
+  #genlist .gen:hover { border-color:var(--border-strong); }
+  #genlist .gen.on { border-color:var(--accent); background:#eef2ff; }
+  #genlist .gen .ord { color:var(--text-muted); }
   #gui .lil-gui select, #gui .lil-gui .display { border:1px solid var(--border-strong); }
   #gui .lil-gui .slider { background:#fff; border:1px solid var(--border-strong); }
   #gui .lil-gui .fill { border-right-color:var(--accent); }
@@ -96,25 +112,48 @@
            border-radius:6px; pointer-events:none; opacity:0; transition:opacity .2s; }
   #toast.show { opacity:1; }
   @media (max-width: 700px) { body { flex-direction:column; } #panel { width:100%; height:45%; border-left:0; border-top:1px solid var(--border); } }
+  /* app title: white, upper left over the dark view (ui-guidelines "App title over a dark canvas"; user, 2026-12-07) */
+  #apptitle { position:fixed; top:calc(20px + env(safe-area-inset-top)); left:calc(20px + env(safe-area-inset-left)); z-index:5; user-select:none; }
+  #apptitle .big { font:600 clamp(24px, 2.6vw, 40px)/1.15 system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; letter-spacing:.01em; color:#fff; opacity:.92; white-space:nowrap;
+                   text-shadow:0 0 4px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45), 0 2px 28px rgba(0,0,0,.4); }
+  /* hovering the title shows its links (as Chair44 drawer's title panel: dark gray, light text, small shadow to the SE) */
+  #titleLinks { display:none; position:absolute; left:0; top:100%; margin-top:14px; white-space:nowrap; text-align:left;
+                background:#3a3f4a; border:1px solid #4b515d; border-radius:5px; padding:8px 12px; line-height:1.6;
+                box-shadow:3px 3px 6px rgba(0,0,0,.45); font-size:19.5px; }
+  #titleLinks::before { content:""; position:absolute; left:0; right:0; top:-16px; height:16px; }   /* hover bridge */
+  #titleLinks a { display:block; color:#e6e9ef; text-decoration:none; }
+  #titleLinks a:hover { text-decoration:underline; }
+  #apptitle:hover #titleLinks { display:block; }
 </style>
 </head>
 <body>
 <div id="stage"></div>
+<div id="apptitle">
+  <div class="big">The Four Dimensional Light Orchestra</div>
+  <div id="titleLinks">
+    <a href="https://archive.bridgesmathart.org/2026/bridges2026-237.html" target="_blank" rel="noopener">The 4DLO and Other Tubing Models of S³ Symmetry (Bridges 2026)</a>
+    <a href="https://chaimgoodmanstrauss.com/4-d-l-o/" target="_blank" rel="noopener">More about the 4DLO</a>
+  </div>
+</div>
 <div id="panel">
-  <h1>4DLO Painter</h1>
+  <div class="plate icons" id="presets" aria-label="Saved paintings"></div>
+  <div class="icons" id="saverow"><button id="save" class="ib" aria-label="Save painting (PNG)" data-tip="Save painting (PNG)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="load" class="ib" aria-label="Load a saved painting" data-tip="Load a saved 4DLO Painter PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="undo" class="ib" aria-label="Undo" data-tip="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ib" aria-label="Redo" data-tip="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button><button id="clear" class="ib" aria-label="Clear all" data-tip="Clear all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg></button><input type="file" id="loadfile" hidden></div>
+  <div class="plate" id="gui"></div>
   <div class="plate"><div id="pal" aria-label="Gradient"></div></div>
   <div class="plate">
     <div id="bar" aria-label="Gradient stops"></div>
     <div id="picker"><canvas id="sq" width="256" height="256" aria-label="Hue and saturation"></canvas><canvas id="sl" width="26" height="256" aria-label="Brightness"></canvas></div>
   </div>
-  <div class="plate icons" id="presets" aria-label="Saved paintings"></div>
-  <div class="icons" id="saverow"><button id="save" class="ib" aria-label="Save painting (PNG)" data-tip="Save painting (PNG)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="load" class="ib" aria-label="Load a saved painting" data-tip="Load a saved 4DLO Painter PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="undo" class="ib" aria-label="Undo" data-tip="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ib" aria-label="Redo" data-tip="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button><button id="clear" class="ib" aria-label="Clear all" data-tip="Clear all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg></button><input type="file" id="loadfile" hidden></div>
-  <div class="plate" id="gui"></div>
+  <div class="plate" id="genpanel" hidden>
+    <button id="genclose" type="button" aria-label="Close the general group list" data-tip="Close (back to the menu's group)">&times;</button>
+    <div class="genhead">General group</div>
+    <div id="genlist"></div>
+  </div>
 </div>
 <div id="toast"></div>
 <div id="tip"></div>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071540" } }</script>
-<script type="module" src="js/main.js?v=202612071750"></script>
+<script type="module" src="js/main.js?v=202612071930"></script>
 <script src="https://chaimgoodmanstrauss.com/gallery-button.js" defer></script>
 <script src="https://chaimgoodmanstrauss.com/under-construction.js" data-pos="bottom-left" defer></script>
 </body>

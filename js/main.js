@@ -6,14 +6,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js?v=202612071430';
 import GUI from '../lib/lil-gui.esm.min.js?v=202612071430';
-import { VERTS, EDGES, closure, edgeOrbits, orbit, qmul } from './cell24.js?v=202612071720';
-import OLD_GROUPS from './oldgroups.js?v=202612071720';
+import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul } from './cell24.js?v=202612071800';
+import OLD_GROUPS from './oldgroups.js?v=202612071830';
+import CATALOG from './catalog.js?v=202612071930';
 
 const APP = '4dlo-painter';
 // The group menu (user, 2026-12-07): groups of the original 4DLO code under its own names (the old display models'
 // symmetry groups, and the groups the old code generated), with " ^o" for a conjugate by o that acts differently,
 // cut down to one per edge action up to congruence. Generated into oldgroups.js by notes/make-oldgroups.mjs.
-const GROUPS = OLD_GROUPS.map(g => ({ name: g.name, order: g.order, elements: closure(g.gens) }));
+const GROUPS = OLD_GROUPS.map(g => ({ name: g.name, order: g.order, elements: closure(g.gens), blank: new Set(g.blank || []) }));
 const DEFAULT_GROUP = Math.max(0, GROUPS.findIndex(g => g.name === 'all cycles'));
 
 // ---------------- gradients ----------------
@@ -219,7 +220,14 @@ function pick(ev) {
   });
   return best;
 }
-const groupEls = () => GROUPS[P.group].elements;
+// "general group" (user, 2026-12-07): the last menu item opens a list of the catalog's useful group actions (with ^o
+// conjugates) in a panel at the bottom; picking one there makes it the active group; dismissing the panel goes back
+// to the menu's last other group.
+const GENERAL = -1;
+let CAT = null, genPick = null, lastMenu = DEFAULT_GROUP;   // CAT built on first open
+const catGroups = () => CAT ??= CATALOG.map(g => ({ name: g.name, order: g.order, elements: closure(g.gens) }));
+const activeGroup = () => P.group === GENERAL ? (genPick !== null ? catGroups()[genPick] : GROUPS[lastMenu]) : GROUPS[P.group];
+const groupEls = () => activeGroup().elements;
 // Clicking a new, empty edge moves on to the next gradient after the last one placed, so successive orbits
 // differ without visiting the palette. Re-painting an edge, or a gradient picked by hand since, keeps the current one.
 let lastPlaced = null;
@@ -229,6 +237,32 @@ const gradFor = h => (!PAINT[h.e] && lastPlaced === cur) ? (cur + 1) % GR.length
 // running away from the shared vertex, so rolling flows from edge to edge. Any other click starts a new chain.
 let chain = null;                     // {g, base: paint before the chain, links: [{e, f}], end: vertex}
 const endOf = l => EDGES[l.e][l.f ? 0 : 1];
+const startOf = l => EDGES[l.e][l.f ? 1 : 0];
+// One copy of the gradient per cycle (user, 2026-12-07): if the clicked edge's orbit splits
+// into cycles (every vertex it touches meets exactly two of its edges), return the clicked edge's cycle as links,
+// starting at the clicked edge and running the way it was clicked; else null.
+function orbitCycle(h) {
+  const orb = [...orbit(groupEls(), h.e, h.f).keys()], at = new Map();
+  for (const e of orb) for (const v of EDGES[e]) (at.get(v) || at.set(v, []).get(v)).push(e);
+  if ([...at.values()].some(a => a.length !== 2)) return null;
+  const links = [{ e: h.e, f: h.f }];
+  for (;;) {
+    const v = endOf(links[links.length - 1]), e = at.get(v).find(x => x !== links[links.length - 1].e);
+    if (e === h.e) return links.length > 1 ? links : null;
+    links.push({ e, f: EDGES[e][0] !== v });
+  }
+}
+// Paint links (a path, or a cycle) and their images: link k of N shows the slice k/N .. (k+1)/N. Group elements go
+// outermost, so each image of the path is painted whole by one element; the first to reach an edge wins.
+function paintLinks(base, links, g) {
+  const out = base.slice(), N = links.length, done = new Set();
+  for (const p of groupEls()) links.forEach((l, k) => {
+    const [e, rev] = edgeImage(p, l.e);
+    if (done.has(e)) return;
+    done.add(e); out[e] = { g, f: l.f !== rev, s: k / N, c: 1 / N };
+  });
+  return out;
+}
 function plan(h, erase) {
   if (erase) {
     const out = PAINT.slice();
@@ -240,15 +274,18 @@ function plan(h, erase) {
     g = chain.g; base = chain.base;
     links = [...chain.links, { e: h.e, f: EDGES[h.e][0] !== chain.end }];
   } else {
-    g = gradFor(h); base = PAINT; links = [{ e: h.e, f: h.f }];
+    g = gradFor(h); base = PAINT;
+    const cyc = orbitCycle(h);
+    if (cyc) return { out: paintLinks(base, cyc, g), g, chain: null };   // a whole cycle at once: nothing to extend
+    links = [{ e: h.e, f: h.f }];
   }
-  const out = base.slice(), N = links.length;
-  links.forEach((l, k) => { for (const [e, f] of orbit(groupEls(), l.e, l.f)) out[e] = { g, f, s: k / N, c: 1 / N }; });
-  return { out, g, chain: P['link edges'] ? { g, base, links, end: endOf(links[N - 1]) } : null };
+  const N = links.length;
+  return { out: paintLinks(base, links, g), g, chain: P['link edges'] ? { g, base, links, end: endOf(links[N - 1]) } : null };
 }
 let hover = null, hoverErase = false, lastTap = null;
+// No hover preview: an edge lights up only when clicked (user, 2026-12-07). Hover still sets the cursor.
 function showPreview() {
-  colorTubes(hover ? plan(hover, hoverErase).out : PAINT);
+  colorTubes(PAINT);
 }
 const cv = renderer.domElement;
 let down = null;
@@ -261,18 +298,29 @@ cv.addEventListener('pointerup', ev => {
   const h = pick(ev);
   if (!h) { chain = null; lastTap = null; return; }      // clicking empty space ends a linked chain
   const now = performance.now();
-  if (lastTap && lastTap.e === h.e && now - lastTap.t < 400) {   // double click / tap: reverse this edge and its images
-    const base = lastTap.before[h.e] ? lastTap.before : PAINT;
-    const out = base.slice();
-    for (const [e2] of orbit(groupEls(), h.e, false)) if (out[e2]) out[e2] = { ...out[e2], f: !out[e2].f };
+  if (lastTap && lastTap.e === h.e && now - lastTap.t < 400 && lastTap.n === 2) {   // triple click / tap: back to nothing
+    const out = PAINT.slice();                             // (user, 2026-12-07): the edge and its images are erased
+    for (const [e2] of orbit(groupEls(), h.e, false)) out[e2] = null;
     PAINT = out; lastPlaced = lastTap.lastPlaced; chain = null;
-    if (lastTap.cur !== cur) selectGradient(lastTap.cur);
-    if (H.stack[H.i] === lastTap.key) H.i--;               // the first click and the reversal are one undo step
+    if (H.stack[H.i] === lastTap.key) H.i--;               // all three clicks are one undo step
     lastTap = null; record();
     hover = null; showPreview();
     return;
   }
-  lastTap = { e: h.e, t: now, before: PAINT, lastPlaced, cur };
+  if (lastTap && lastTap.e === h.e && now - lastTap.t < 400) {   // double click / tap: reverse this edge and its images
+    const base = lastTap.before[h.e] ? lastTap.before : PAINT;
+    const out = base.slice();
+    for (const [e2] of orbit(groupEls(), h.e, false))    // flip, and mirror the slice so a linked path / cycle
+      if (out[e2]) out[e2] = { ...out[e2], f: !out[e2].f, s: 1 - (out[e2].s ?? 0) - (out[e2].c ?? 1) };   // still flows
+    PAINT = out; lastPlaced = lastTap.lastPlaced; chain = null;
+    if (lastTap.cur !== cur) selectGradient(lastTap.cur);
+    if (H.stack[H.i] === lastTap.key) H.i--;               // the first click and the reversal are one undo step
+    record();
+    lastTap = { ...lastTap, t: now, n: 2, key: H.stack[H.i] };
+    hover = null; showPreview();
+    return;
+  }
+  lastTap = { e: h.e, t: now, n: 1, before: PAINT, lastPlaced, cur };
   const erase = ev.shiftKey || ev.altKey, r = plan(h, erase);
   PAINT = r.out; chain = r.chain;
   if (!erase) { lastPlaced = r.g; if (r.g !== cur) selectGradient(r.g); }
@@ -421,19 +469,53 @@ pickerDrag(sl, (x, y) => { sel.v = 1 - y; });
 
 // ---------------- lil-gui ----------------
 const gui = new GUI({ container: document.getElementById('gui'), title: '4DLO Painter' });
-const groupChoices = () => Object.fromEntries(GROUPS.map((g, i) => [`${g.name}  (${g.order})`, i]));
+const groupChoices = () => ({ ...Object.fromEntries(GROUPS.map((g, i) => [g.name, i])   /* no orders (user, 2026-12-07) */), 'general group…': GENERAL });
 // Choosing a group sets a preset: every orbit of edges under it in a different color (user, 2026-12-07).
 // Orbit k gets gradient k mod 5 and, of that gradient, slice floor(k/5) of ceil(orbits/5), so no two orbits match.
+// Edges the original model left empty stay empty (user, 2026-12-07: "the original had an empty color? Enforce that"),
+// and an orbit made of cycles gets one copy of its gradient around each cycle.
 function groupPreset() {
-  const orbs = edgeOrbits(groupEls()), NG = GR.length, m = Math.ceil(orbs.length / NG), out = new Array(96).fill(null);
-  orbs.forEach((o, k) => { for (const [e, f] of orbit(groupEls(), o[0], false)) out[e] = { g: k % NG, f, s: Math.floor(k / NG) / m, c: 1 / m }; });
+  const blank = activeGroup().blank || new Set();
+  const orbs = edgeOrbits(groupEls()).filter(o => !blank.has(o[0]));
+  const NG = GR.length, m = Math.ceil(orbs.length / NG);
+  let out = new Array(96).fill(null);
+  orbs.forEach((o, k) => {
+    const cyc = orbitCycle({ e: o[0], f: false });
+    if (cyc) { out = paintLinks(out, cyc, k % NG); return; }
+    for (const [e, f] of orbit(groupEls(), o[0], false)) out[e] = { g: k % NG, f, s: Math.floor(k / NG) / m, c: 1 / m };
+  });
   PAINT = out; hover = null; lastPlaced = null; lastTap = null; chain = null;
   showPreview(); record();
 }
-gui.add(P, 'group', groupChoices()).onChange(groupPreset);
+const groupCtl = gui.add(P, 'group', groupChoices()).onChange(v => {
+  if (v === GENERAL) { openGeneral(); return; }               // the painting stays until a group is picked in the list
+  lastMenu = v; genPick = null; closeGeneral(); groupPreset();
+});
+groupCtl.domElement.classList.add('nolabel');   // no label, centred (user, 2026-12-07)
+const genPanel = document.getElementById('genpanel'), genList = document.getElementById('genlist');
+function renderGeneral() {
+  genList.replaceChildren(...catGroups().map((g, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'gen' + (i === genPick ? ' on' : '');
+    b.innerHTML = `<span>${g.name}</span><span class="ord">${g.order}</span>`;   // orders shown here, not in the menu (user, 2026-12-07)
+    b.onclick = () => { genPick = i; renderGeneral(); groupPreset(); b.blur(); };
+    return b;
+  }));
+  genList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
+function openGeneral() {
+  renderGeneral(); genPanel.hidden = false;
+  requestAnimationFrame(() => genPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+function closeGeneral() { genPanel.hidden = true; }
+document.getElementById('genclose').onclick = e => {      // dismiss: back to the menu's last other group
+  e.currentTarget.blur(); closeGeneral();
+  const had = genPick !== null; genPick = null; P.group = lastMenu; groupCtl.updateDisplay();
+  if (had) groupPreset();
+};
 // rolling is always on at the default speed; its toggle and speed slider are hidden, and so is the Animate heading
-// (user, 2026-12-07: "hide animate toggle and speed. set to default"); link edges is a plain row
-const linkCtl = gui.add(P, 'link edges').onChange(() => { chain = null; if (hover) showPreview(); });
+// (user, 2026-12-07: "hide animate toggle and speed. set to default"). The "link edges" toggle is gone too (user,
+// 2026-12-07: "remove link edges toggle -- we'll make a tool"): P['link edges'] stays false, so hand-built chains are
+// off until that tool exists; one gradient per cycle no longer depends on it.
 // 4D rotation, as a plain row of the panel (no folder; user, 2026-12-07): "q•[]" with the pad as [], meaning each
 // vertex q is placed at q·offset; clicking the q flips it to "[]•q" (offset·q). This replaced "multiplying on the".
 // One square pad for both rolls: x = roll 1000 to 0100, y (up) = roll 1000 to 1111; each corner is labelled with
@@ -452,7 +534,7 @@ function renderSide() {
 }
 qBtn.onclick = () => { P['multiplying on the'] = P['multiplying on the'] === 'right' ? 'left' : 'right'; renderSide(); relayout(); qBtn.blur(); };
 rotRow.append(qBtn, pad); renderSide();
-gui.$children.insertBefore(rotRow, linkCtl.domElement);
+gui.$children.appendChild(rotRow);
 const qLabel = q => { const m = Math.max(...q.map(Math.abs)); return q.map(x => { const n = Math.round(x / m * 1e3) / 1e3;
   return Math.abs(n) === 1 ? (n < 0 ? '<span class="neg">1</span>' : '1') : Math.abs(n) < 1e-6 ? '0' : (Math.round(n * 100) / 100); }).join(''); };
 function cornerLabels() {
@@ -494,23 +576,23 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 function collectState() {
   return {
     app: APP, saved: new Date().toISOString(), url: location.href,
-    group: GROUPS[P.group].name,
+    group: activeGroup().name,
     roll: [r4(P['roll 1000 to 0100 by']), r4(P['roll 1000 to 1111 by'])], side: P['multiplying on the'],
     gradient: cur, lastPlaced,
     gradients: GR.map(gr => [...gr.stops].sort((a, b) => a.p - b.p).map(s => [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v))])),
     paint: PAINT.map(p => p ? (p.c && p.c !== 1 ? [p.g, p.f ? 1 : 0, r4(p.s), r4(p.c)] : [p.g, p.f ? 1 : 0]) : 0),
-    rolling: P.roll, rollSpeed: P['roll speed'], link: P['link edges'],
+    rolling: P.roll, rollSpeed: P['roll speed'],
     camera: { pos: camera.position.toArray().map(r4), target: controls.target.toArray().map(r4) },
   };
 }
 function applyState(o) {
   if (o.gradients) { GR = o.gradients.slice(0, DEFAULT_GRADIENTS.length).map(st => ({ stops: st.map(([p, h]) => mkStop(p, h)) })); GR.forEach((_, g) => rebuildLUT(g)); }
-  const gi = GROUPS.findIndex(g => g.name === o.group);
-  if (gi >= 0) P.group = gi;
+  const gi = GROUPS.findIndex(g => g.name === o.group), ci = gi < 0 ? catGroups().findIndex(g => g.name === o.group) : -1;
+  if (gi >= 0) { P.group = lastMenu = gi; genPick = null; closeGeneral(); }
+  else if (ci >= 0) { P.group = GENERAL; genPick = ci; openGeneral(); }
   if (o.roll) [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']] = o.roll;
   if (o.side) P['multiplying on the'] = o.side;
   if (o.paint) PAINT = o.paint.map(p => p ? { g: p[0], f: !!p[1], s: p[2] ?? 0, c: p[3] ?? 1 } : null);
-  if ('link' in o) P['link edges'] = o.link;
   chain = null;
   if (o.camera) { camera.position.fromArray(o.camera.pos); controls.target.fromArray(o.camera.target); controls.update(); }
   gui.controllersRecursive().forEach(c => c.updateDisplay()); renderPad(); renderSide();

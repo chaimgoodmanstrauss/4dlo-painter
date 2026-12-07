@@ -1,3 +1,4 @@
 * 2026-12-07 (session A) Q: What should the icon buttons in the preset panel be? A: "didn't see the drop down. It doesn't work right. When an edge is changed, all its images should be too. What is this list from?"
 * 2026-12-07 14:35 (session C) Q: "go back to regular menu" — which menu? A: "remove the presets from the panel. keep the drop down group menu"
 * 2026-12-07 14:51 (session C) Q: "remove show axes -- don't" — which? A: Remove, axes off (remove the checkbox; never show the axis balls)
+* 2026-12-07 14:58 (session C) Q: "when switching states, erase the old decorations" — which switch? A: "Group: keep preset" (keep the orbit-colored preset, but nothing from the previous group may survive)
