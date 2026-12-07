@@ -1,1 +1,1 @@
-{"name":"4DLO viewer","cat":"Geometry","icon":"star","desc":"Paint gradients on the 96 edges of the 24-cell; a symmetry group you pick spreads each stroke over its orbit.","path":"4dlo-painter/","live":true,"wip":true}
+{"name": "4DLO", "cat": "Geometry", "icon": "star", "img": "icons/4dlo.jpg", "desc": "Make funny noises in the 4th dimension!", "path": "4DLO/", "live": true}

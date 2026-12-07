@@ -2,3 +2,8 @@
 * 2026-12-07 14:35 (session C) Q: "go back to regular menu" — which menu? A: "remove the presets from the panel. keep the drop down group menu"
 * 2026-12-07 14:51 (session C) Q: "remove show axes -- don't" — which? A: Remove, axes off (remove the checkbox; never show the axis balls)
 * 2026-12-07 14:58 (session C) Q: "when switching states, erase the old decorations" — which switch? A: "Group: keep preset" (keep the orbit-colored preset, but nothing from the previous group may survive)
+* 2026-12-07 15:34 (session C) Q: "4DLO at right top, same pop-up": where, and does the long title stay? A: "1) keep original title [4DLO at the top of the right-hand panel with the links pop-up]. But also for general gp palette should be plenty of room without wrapping for just a small number"
+* 2026-12-07 17:20 (session E) Q: "add a clear gradient option" — which? A: Clear swatch (a 6th palette swatch; painting with it leaves edges unpainted, like an eraser brush)
+* 2026-12-07 17:20 (session E) Q: "archive the old 4dlo app" — what on the server? A: Move to /4dlo-archive/ (apps/4dlo-archive/), /4DLO/ 301-redirects there; WP page needs the new block right away
+* 2026-12-07 17:20 (session E) Q: slider pad "pausing" opens the 4-digit text box — when? A: Pad at rest (whenever the knob isn't moving: never flung, stopped by a click, or frozen with Space)
+* 2026-12-07 17:20 (session E) Q: red-pink scheme default — how? A: Sample from screenshot (build the default first gradient from colors sampled in the screenshot)

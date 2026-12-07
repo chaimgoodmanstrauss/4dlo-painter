@@ -4,11 +4,20 @@
 // projected from -1 (1 -> origin, i, j, k -> unit axes), as in the old hdloviewer.
 
 import * as THREE from 'three';
-import { OrbitControls } from '../lib/OrbitControls.js?v=202612071430';
-import GUI from '../lib/lil-gui.esm.min.js?v=202612071430';
-import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul } from './cell24.js?v=202612071800';
-import OLD_GROUPS from './oldgroups.js?v=202612071830';
-import CATALOG from './catalog.js?v=202612071930';
+import { OrbitControls } from '../lib/OrbitControls.js?v=202612071745';
+import GUI from '../lib/lil-gui.esm.min.js?v=202612071745';
+import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612071745';
+import OLD_GROUPS from './oldgroups.js?v=202612071745';
+import CATALOG from './catalog.js?v=202612071745';
+import { createSound, EFFECTS } from './sound.js?v=202612071745';
+
+// sound to light (js/sound.js); its panel is wired up just before 'go'
+const soundRGB = [0, 0, 0];
+const sound = createSound({ toast, onChange: () => {
+  micBtn.classList.toggle('on', sound.active); micBtn.setAttribute('aria-pressed', sound.active);
+  document.getElementById('soundpanel').classList.toggle('live', sound.active);
+  if (!sound.active) { drawMeter(); colorTubes(shown); }
+} });
 
 const APP = '4dlo-painter';
 // The group menu (user, 2026-12-07): groups of the original 4DLO code under its own names (the old display models'
@@ -20,8 +29,10 @@ const DEFAULT_GROUP = Math.max(0, GROUPS.findIndex(g => g.name === 'all cycles')
 // ---------------- gradients ----------------
 const hex = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
 const DEFAULT_GRADIENTS = [   // five, seeded from the controller's paletteregistry.cpp / FastLED palettes
-  [[0, '#000000'], [.125, '#800000'], [.25, '#ff0000'], [.375, '#ff8000'], [.5, '#ffff00'], [.75, '#ffff80'], [1, '#ffffff']],
-  [[0, '#002800'], [.2, '#1e7814'], [.4, '#8c9600'], [.5, '#50b43c'], [.6, '#142808'], [.75, '#785a1e'], [1, '#285a0a']],
+  // red-pink, sampled from the user's screenshot (2026-12-07: "love the red pink color scheme ... switch default to that")
+  [[0, '#000000'], [.14, '#5a0000'], [.28, '#c8281e'], [.42, '#fb9300'], [.54, '#ffa900'], [.66, '#ffc090'], [.78, '#ffd0dc'], [.9, '#fffcb0'], [1, '#ffffff']],
+  // green, as in the user's state of 2026-12-07 16:54
+  [[0, '#002800'], [.2042, '#1e7814'], [.4, '#8c9600'], [.4942, '#71ff55'], [.6, '#142808'], [.75, '#785a1e'], [1, '#285a0a']],
   [[0, '#ff0000'], [.165, '#ff8000'], [.33, '#ffff00'], [.5, '#00ff00'], [.665, '#0080ff'], [.83, '#8000ff'], [1, '#ff0080']],
   [[0, '#191970'], [.25, '#00008b'], [.45, '#0000ff'], [.65, '#008b8b'], [.85, '#00ffff'], [1, '#40e0d0']],
   [[0, '#200040'], [.5, '#ff00ff'], [1, '#ffffff']],
@@ -76,8 +87,11 @@ let phase = 0;                        // rolling: the gradient scrolls along eve
 
 // ---------------- three.js scene ----------------
 const stage = document.getElementById('stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(devicePixelRatio);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// Pixel ratio: at most 2, and it steps down if frames run slow (see the animation loop) — a 5K screen at full
+// retina resolution with MSAA was the main cost of the lag (user, 2026-12-07: "serious lag").
+let pixelRatio = Math.min(2, devicePixelRatio || 1);
+renderer.setPixelRatio(pixelRatio);
 stage.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x170630);
@@ -89,8 +103,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(1, 4, 2);
 camera.add(sun);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = .12;
+controls.enableDamping = false;      // our own momentum instead (below): it keeps going, no decay (user, 2026-12-07)
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false);
@@ -111,9 +124,11 @@ const blankMat = new THREE.MeshLambertMaterial({ color: 0xcccccc, transparent: t
 const tubes = EDGES.map((_, e) => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
   g.setIndex(index);
   const m = new THREE.Mesh(g, blankMat);
+  m.frustumCulled = false;            // no bounding spheres to recompute on every relayout
   m.userData.edge = e;
   scene.add(m);
   return m;
@@ -144,50 +159,116 @@ function frame(p, q) {
   return B;
 }
 const CENTER = EDGES.map(() => new Float32Array(JN * 3));   // each edge's centreline (for picking)
+// Optimized (user, 2026-12-07: "serious lag"): no allocations in the inner loops, and normals straight from the
+// geometry (stereographic projection is conformal, so each ring of a tube lands on a round circle: the normal at a
+// ring point is the direction from that circle's centre) instead of computeVertexNormals on all 96 tubes.
+const UC = Float64Array.from({ length: IN }, (_, i) => Math.cos(2 * Math.PI * i / (IN - 1)));
+const US = Float64Array.from({ length: IN }, (_, i) => Math.sin(2 * Math.PI * i / (IN - 1)));
 function layoutTubes() {
   const off = offsetQ();
   EDGES.forEach(([a, b], e) => {
     const p = place(VERTS[a], off), q = place(VERTS[b], off), [e0, e1, e2, e3] = frame(p, q);
     const L = Math.acos(Math.min(1, dot4(p, q))), w = PAINT[e] ? R_PAINT : R_BLANK, cw = Math.cos(w), sw = Math.sin(w);
-    const pos = tubes[e].geometry.attributes.position.array;
-    for (let i = 0; i < IN; i++) {
-      const u = 2 * Math.PI * i / (IN - 1), cu = Math.cos(u) * sw, su = Math.sin(u) * sw;
-      for (let j = 0; j < JN; j++) {
-        const v = L * j / (JN - 1), cv = Math.cos(v) * cw, sv = Math.sin(v) * cw;
-        const pt = [0, 1, 2, 3].map(k => cv * e0[k] + sv * e1[k] + cu * e2[k] + su * e3[k]);
-        pos.set(stereo(pt), (i * JN + j) * 3);
+    const geo = tubes[e].geometry, pos = geo.attributes.position.array, nor = geo.attributes.normal.array, C = CENTER[e];
+    for (let j = 0; j < JN; j++) {
+      const v = L * j / (JN - 1), cv = Math.cos(v), sv = Math.sin(v);
+      const c0 = cv * e0[0] + sv * e1[0], c1 = cv * e0[1] + sv * e1[1], c2 = cv * e0[2] + sv * e1[2], c3 = cv * e0[3] + sv * e1[3];
+      let d = Math.max(1 + c0, 1e-4);
+      C[j * 3] = c1 / d; C[j * 3 + 1] = c2 / d; C[j * 3 + 2] = c3 / d;
+      for (let i = 0; i < IN; i++) {
+        const cu = UC[i] * sw, su = US[i] * sw, k = (i * JN + j) * 3;
+        const x0 = cw * c0 + cu * e2[0] + su * e3[0];
+        d = Math.max(1 + x0, 1e-4);
+        pos[k] = (cw * c1 + cu * e2[1] + su * e3[1]) / d;
+        pos[k + 1] = (cw * c2 + cu * e2[2] + su * e3[2]) / d;
+        pos[k + 2] = (cw * c3 + cu * e2[3] + su * e3[3]) / d;
+      }
+      // centre of this ring's circle: circumcentre of ring points 0, 3, 6
+      const A = j * 3, B = (3 * JN + j) * 3, D = (6 * JN + j) * 3;
+      const ax = pos[B] - pos[A], ay = pos[B + 1] - pos[A + 1], az = pos[B + 2] - pos[A + 2];
+      const bx = pos[D] - pos[A], by = pos[D + 1] - pos[A + 1], bz = pos[D + 2] - pos[A + 2];
+      const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, n2 = nx * nx + ny * ny + nz * nz;
+      let ox, oy, oz;
+      if (n2 > 1e-24) {
+        const a2 = ax * ax + ay * ay + az * az, b2 = bx * bx + by * by + bz * bz;
+        // a2 (b x n) + b2 (n x a), over 2 |n|^2
+        ox = pos[A] + (a2 * (by * nz - bz * ny) + b2 * (ny * az - nz * ay)) / (2 * n2);
+        oy = pos[A + 1] + (a2 * (bz * nx - bx * nz) + b2 * (nz * ax - nx * az)) / (2 * n2);
+        oz = pos[A + 2] + (a2 * (bx * ny - by * nx) + b2 * (nx * ay - ny * ax)) / (2 * n2);
+      } else { ox = C[j * 3]; oy = C[j * 3 + 1]; oz = C[j * 3 + 2]; }
+      for (let i = 0; i < IN; i++) {
+        const k = (i * JN + j) * 3, x = pos[k] - ox, y = pos[k + 1] - oy, z = pos[k + 2] - oz, r = Math.hypot(x, y, z) || 1;
+        nor[k] = x / r; nor[k + 1] = y / r; nor[k + 2] = z / r;
       }
     }
-    for (let j = 0; j < JN; j++) {
-      const v = L * j / (JN - 1);
-      CENTER[e].set(stereo([0, 1, 2, 3].map(k => Math.cos(v) * e0[k] + Math.sin(v) * e1[k])), j * 3);
-    }
-    tubes[e].geometry.attributes.position.needsUpdate = true;
-    tubes[e].geometry.computeVertexNormals();
-    tubes[e].geometry.computeBoundingSphere();
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.normal.needsUpdate = true;
   });
+  viewDirty = true;
   [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]].forEach((v, k) => {
     axisBalls[k].position.set(...stereo(place(v, off)));
     axisBalls[k].visible = P['show axes'];
   });
 }
+// Never let a tube block the view (user, 2026-12-07): stereographic projection makes tubes near the pole huge, so
+// the camera can end up inside one. Any tube whose surface comes within reach of the camera is hidden (and unpickable).
+let viewDirty = true;
+const lastCam = new THREE.Vector3(1e9, 0, 0);
+function unblockView() {
+  const c = camera.position, margin = camera.near * 1.5;
+  if (!viewDirty && c.equals(lastCam)) return;          // only when the camera or the layout changed
+  viewDirty = false; lastCam.copy(c);
+  tubes.forEach((m, e) => {
+    const C = CENTER[e], pos = m.geometry.attributes.position.array;
+    let inside = false;
+    for (let j = 0; j < JN && !inside; j++) {
+      const x = C[j * 3], y = C[j * 3 + 1], z = C[j * 3 + 2];
+      const r = Math.hypot(pos[j * 3] - x, pos[j * 3 + 1] - y, pos[j * 3 + 2] - z);   // local tube radius (ring 0)
+      if (Math.hypot(c.x - x, c.y - y, c.z - z) < r * 1.25 + margin) inside = true;
+    }
+    m.visible = !inside;
+  });
+}
 // color every edge from a paint array (the committed one, or a hover preview)
 let shownRadius = new Array(96).fill(false);
 let shown = PAINT;
+// Sound effects colour each edge ORBIT differently (user, 2026-12-07): the painted orbits of each gradient share it
+// out, orbit i of n using the slice i/n .. (i+1)/n. Recomputed when the painting or the group changes.
+let fxCache = { paint: null, group: null, F: [] };
+function effectInfo(paint) {
+  const grp = activeGroup();
+  if (fxCache.paint === paint && fxCache.group === grp) return fxCache.F;
+  const orbs = edgeOrbits(grp.elements).filter(o => o.some(e => paint[e])), F = new Array(96).fill(null), byG = new Map();
+  orbs.forEach(o => { const g = paint[o.find(e => paint[e])].g; (byG.get(g) || byG.set(g, []).get(g)).push(o); });
+  let k = 0;
+  byG.forEach((list, g) => list.forEach((o, i) => {
+    const rec = { o: k++, g, s: i / list.length, c: 1 / list.length, lut: null };
+    for (const e of o) if (paint[e]) F[e] = rec;
+  }));
+  sound.setOrbits(Math.max(1, k));
+  fxCache = { paint, group: grp, F };
+  return F;
+}
 function colorTubes(paint) {
   shown = paint;
   let relayout = false;
+  const F = sound.active ? effectInfo(paint) : null;
   paint.forEach((pt, e) => {
     const m = tubes[e];
     if (!!pt !== shownRadius[e]) relayout = true;
     if (!pt) { m.material = blankMat; return; }
     m.material = paintMat;
-    const col = m.geometry.attributes.color.array, lut = LUT[pt.g];
+    const col = m.geometry.attributes.color.array, lut = LUT[pt.g], fx = F && F[e];
+    if (fx) fx.lut = LUT[fx.g];
     for (let j = 0; j < JN; j++) {
-      let u = (pt.f ? 1 - (j / (JN - 1)) : j / (JN - 1)) * (pt.c ?? 1) + (pt.s ?? 0) - phase;
+      let t = pt.f ? 1 - (j / (JN - 1)) : j / (JN - 1);
+      if (pt.m) t = 1 - Math.abs(2 * t - 1);                 // reflected in the edge's midpoint (start -> end -> start): see swapsEnds
+      let u = t * (pt.c ?? 1) + (pt.s ?? 0) - phase;
       if (u < 0 || u > 1) u -= Math.floor(u);                // wraps round, as the controller's palettes do
-      const c = lut[Math.round(u * LUTN)];
-      for (let i = 0; i < IN; i++) col.set(c, (i * JN + j) * 3);
+      let c = lut[Math.round(u * LUTN)];
+      if (fx) c = sound.color(e, t, c, fx, phase, soundRGB);  // sound to light (js/sound.js)
+      const c0 = c[0], c1 = c[1], c2 = c[2];
+      for (let i = 0, k = j * 3; i < IN; i++, k += JN * 3) { col[k] = c0; col[k + 1] = c1; col[k + 2] = c2; }
     }
     m.geometry.attributes.color.needsUpdate = true;
   });
@@ -205,6 +286,7 @@ function pick(ev) {
   let best = null, bd = reach;
   const pts = new Float32Array(JN * 3);
   CENTER.forEach((c, e) => {
+    if (!tubes[e].visible) return;                           // hidden because the camera is in it
     for (let j = 0; j < JN; j++) {
       V3.set(c[j * 3], c[j * 3 + 1], c[j * 3 + 2]).project(camera);
       pts[j * 3] = (V3.x + 1) / 2 * r.width; pts[j * 3 + 1] = (1 - V3.y) / 2 * r.height; pts[j * 3 + 2] = V3.z;
@@ -225,13 +307,30 @@ function pick(ev) {
 // to the menu's last other group.
 const GENERAL = -1;
 let CAT = null, genPick = null, lastMenu = DEFAULT_GROUP;   // CAT built on first open
-const catGroups = () => CAT ??= CATALOG.map(g => ({ name: g.name, order: g.order, elements: closure(g.gens) }));
+const catGroups = () => CAT ??= CATALOG.map(g => ({ name: g.name, order: g.order, orbits: g.orbits, elements: closure(g.gens) }));
 const activeGroup = () => P.group === GENERAL ? (genPick !== null ? catGroups()[genPick] : GROUPS[lastMenu]) : GROUPS[P.group];
 const groupEls = () => activeGroup().elements;
+// Edges the active group maps to themselves end-swapped (both darts in one orbit). The painting must be preserved
+// by the group, so such an edge's gradient is reflected in its middle automatically (user, 2026-12-07; this replaced
+// the reflection toggle by the group menu). Stored per paint record as m, so it stays with the painting.
+const SWAPS = new WeakMap();
+function swapsEnds(e) {
+  const g = activeGroup();
+  if (!SWAPS.has(g)) { const d = dartOrbits(g.elements); SWAPS.set(g, new Set(EDGES.map((_, i) => i).filter(i => d[2 * i] === d[2 * i + 1]))); }
+  return SWAPS.get(g).has(e);
+}
 // Clicking a new, empty edge moves on to the next gradient after the last one placed, so successive orbits
 // differ without visiting the palette. Re-painting an edge, or a gradient picked by hand since, keeps the current one.
 let lastPlaced = null;
-const gradFor = h => (!PAINT[h.e] && lastPlaced === cur) ? (cur + 1) % GR.length : cur;
+// A new, empty edge never gets a gradient already showing (e.g. from a group's preset; user, 2026-12-07), unless
+// every gradient is in use or one was picked by hand in the palette since the last placement.
+let handPicked = false;
+function gradFor(h) {
+  if (PAINT[h.e] || handPicked) return cur;
+  const start = lastPlaced === cur ? cur + 1 : cur, used = new Set(PAINT.filter(Boolean).map(p => p.g));
+  for (let k = 0; k < GR.length; k++) { const g = (start + k) % GR.length; if (!used.has(g)) return g; }
+  return start % GR.length;
+}
 // Linking (like the controller's graycodes model): with "link edges" on, clicking an edge that starts where the
 // chain so far ends adds it to the chain, and the chain shares one gradient: link k of N shows the slice k/N .. (k+1)/N,
 // running away from the shared vertex, so rolling flows from edge to edge. Any other click starts a new chain.
@@ -259,7 +358,7 @@ function paintLinks(base, links, g) {
   for (const p of groupEls()) links.forEach((l, k) => {
     const [e, rev] = edgeImage(p, l.e);
     if (done.has(e)) return;
-    done.add(e); out[e] = { g, f: l.f !== rev, s: k / N, c: 1 / N };
+    done.add(e); out[e] = { g, f: l.f !== rev, s: k / N, c: 1 / N, m: swapsEnds(e) };
   });
   return out;
 }
@@ -298,6 +397,7 @@ cv.addEventListener('pointerup', ev => {
   const h = pick(ev);
   if (!h) { chain = null; lastTap = null; return; }      // clicking empty space ends a linked chain
   const now = performance.now();
+  if (clearBrush) lastTap = null;                          // the clear brush only erases
   if (lastTap && lastTap.e === h.e && now - lastTap.t < 400 && lastTap.n === 2) {   // triple click / tap: back to nothing
     const out = PAINT.slice();                             // (user, 2026-12-07): the edge and its images are erased
     for (const [e2] of orbit(groupEls(), h.e, false)) out[e2] = null;
@@ -321,9 +421,9 @@ cv.addEventListener('pointerup', ev => {
     return;
   }
   lastTap = { e: h.e, t: now, n: 1, before: PAINT, lastPlaced, cur };
-  const erase = ev.shiftKey || ev.altKey, r = plan(h, erase);
+  const erase = ev.shiftKey || ev.altKey || clearBrush, r = plan(h, erase);
   PAINT = r.out; chain = r.chain;
-  if (!erase) { lastPlaced = r.g; if (r.g !== cur) selectGradient(r.g); }
+  if (!erase) { lastPlaced = r.g; handPicked = false; if (r.g !== cur) selectGradient(r.g); }
   record(); lastTap.key = H.stack[H.i];
   hover = ev.pointerType === 'mouse' ? h : null;
   showPreview();
@@ -360,18 +460,29 @@ const sq = document.getElementById('sq'), sl = document.getElementById('sl');
 const sqx = sq.getContext('2d'), slx = sl.getContext('2d');
 GR.forEach((_, g) => {
   const d = document.createElement('div');
-  d.addEventListener('click', () => selectGradient(g));
+  d.addEventListener('click', () => { handPicked = true; clearBrush = false; selectGradient(g); });
   pal.appendChild(d);
 });
+// "clear" swatch (user, 2026-12-07: "add a clear gradient option"; chose: a palette swatch that paints edges back
+// to unpainted, like an eraser brush). The editor keeps showing the last real gradient while it's picked.
+let clearBrush = false;
+const clearSw = document.createElement('div');
+clearSw.className = 'clear'; clearSw.dataset.tip = 'Clear: paint edges back to nothing'; clearSw.setAttribute('aria-label', 'Clear (erase)');
+clearSw.addEventListener('click', () => { clearBrush = true; renderPalette(); saveSoon(); });
+pal.appendChild(clearSw);
 function selectGradient(g) {
-  cur = g;
+  cur = g; clearBrush = false;
   const st = [...GR[g].stops].sort((a, b) => a.p - b.p);
   sel = st.find(x => x.v > .3) || st[0];   // open the picker on a stop you can see
   renderPalette(); renderBar(); renderPicker();
   if (hover) showPreview();
 }
 function renderPalette() {
-  [...pal.children].forEach((d, g) => { d.style.background = cssGradient(GR[g]); d.classList.toggle('on', g === cur); });
+  [...pal.children].forEach((d, g) => {
+    if (g >= GR.length) { d.classList.toggle('on', clearBrush); return; }
+    d.style.background = cssGradient(GR[g]); d.classList.toggle('on', g === cur && !clearBrush);
+  });
+  document.getElementById('editor')?.classList.toggle('dim', clearBrush);
 }
 function renderBar() {
   bar.style.background = cssGradient(GR[cur]);
@@ -388,7 +499,7 @@ function renderBar() {
 let recolorQueued = false;
 function gradientEdited() {
   rebuildLUT(cur);
-  renderPalette(); renderBar();
+  renderPalette(); renderBar(); saveSoon();
   if (!recolorQueued) { recolorQueued = true; requestAnimationFrame(() => { recolorQueued = false; showPreview(); }); }
 }
 function dragStop(s, ev) {
@@ -430,22 +541,20 @@ bar.addEventListener('pointerdown', ev => {         // click the bar: new stop t
 });
 
 // color picker (after gradient_designer.html's HSB mode: hue across, saturation up, brightness on the slider)
-const sqImg = sqx.createImageData(256, 256), slImg = slx.createImageData(26, 256);
+// Drawn with canvas gradients (three fills), not pixel by pixel: it redraws every frame while a colour drifts.
+const hueGrad = sqx.createLinearGradient(0, 0, 256, 0);
+for (let k = 0; k <= 6; k++) hueGrad.addColorStop(k / 6, toHex(hsv2rgb(k / 6 % 1, 1, 1)));
+const satGrad = sqx.createLinearGradient(0, 0, 0, 255);
+satGrad.addColorStop(0, 'rgba(255,255,255,0)'); satGrad.addColorStop(1, '#fff');
 function renderPicker() {
   const { h, s, v } = sel;
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-    const c = hsv2rgb(x / 256, 1 - y / 255, v), i = (y * 256 + x) * 4;
-    sqImg.data[i] = c[0] * 255; sqImg.data[i + 1] = c[1] * 255; sqImg.data[i + 2] = c[2] * 255; sqImg.data[i + 3] = 255;
-  }
-  sqx.putImageData(sqImg, 0, 0);
-  for (let y = 0; y < 256; y++) {
-    const c = hsv2rgb(h, s, 1 - y / 255);
-    for (let x = 0; x < 26; x++) {
-      const i = (y * 26 + x) * 4;
-      slImg.data[i] = c[0] * 255; slImg.data[i + 1] = c[1] * 255; slImg.data[i + 2] = c[2] * 255; slImg.data[i + 3] = 255;
-    }
-  }
-  slx.putImageData(slImg, 0, 0);
+  sqx.globalAlpha = 1;
+  sqx.fillStyle = hueGrad; sqx.fillRect(0, 0, 256, 256);
+  sqx.fillStyle = satGrad; sqx.fillRect(0, 0, 256, 256);
+  sqx.fillStyle = '#000'; sqx.globalAlpha = 1 - v; sqx.fillRect(0, 0, 256, 256); sqx.globalAlpha = 1;
+  const lg = slx.createLinearGradient(0, 0, 0, 255);
+  lg.addColorStop(0, toHex(hsv2rgb(h, s, 1))); lg.addColorStop(1, '#000');
+  slx.fillStyle = lg; slx.fillRect(0, 0, 26, 256);
   const ring = (ctx, x, y, r) => {
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
     ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
@@ -455,36 +564,120 @@ function renderPicker() {
   slx.fillStyle = 'rgba(0,0,0,.55)'; slx.fillRect(0, yy - 2.5, 26, 5);
   slx.fillStyle = '#fff'; slx.fillRect(0, yy - 1, 26, 2);
 }
-function pickerDrag(el, set) {
+// ---------------- momentum (user, 2026-12-07): the 4D pad, the view and the colour pickers keep moving after a
+// fling, with no decay, at a capped speed; Space freezes / unfreezes every animation ----------------
+const MAX_PAD = .3, MAX_COL = .3, MAX_ORBIT = .7;     // top speeds: pad and colours in fractions / s, view in rad / s
+let frozen = false;
+const cap = (vx, vy, m) => { const s = Math.hypot(vx, vy); return s > m ? [vx * m / s, vy * m / s] : [vx, vy]; };
+// velocity of a drag from its last ~100 ms of samples [t, x, y]
+function flingVel(samples) {
+  const n = samples.length; if (n < 2) return [0, 0];
+  const last = samples[n - 1]; let i = n - 2;
+  while (i > 0 && last[0] - samples[i][0] < 100) i--;
+  const a = samples[i], dt = (last[0] - a[0]) / 1000;
+  if (dt <= 0 || performance.now() - last[0] > 120) return [0, 0];   // held still before letting go: stop
+  return [(last[1] - a[1]) / dt, (last[2] - a[2]) / dt];
+}
+const bounce = (x, v) => x < 0 ? [-x, Math.abs(v)] : x > 1 ? [2 - x, -Math.abs(v)] : [x, v];
+// colour drifts: a stop keeps moving in hue / saturation (the square) or brightness (the slider)
+const drifts = new Map();             // stop -> {g, vh, vs, vv}
+function pickerDrag(el, set, kind) {
   el.addEventListener('pointerdown', ev => {
-    const r = el.getBoundingClientRect();
-    const go = e => { set(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))); renderPicker(); gradientEdited(); };
-    const up = () => { removeEventListener('pointermove', go); removeEventListener('pointerup', up); };
+    const r = el.getBoundingClientRect(), s0 = sel, samples = [];
+    const d = drifts.get(s0); if (d) { if (kind === 'sq') d.vh = d.vs = 0; else d.vv = 0; if (!d.vh && !d.vs && !d.vv) drifts.delete(s0); }
+    const go = e => {
+      const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+      samples.push([performance.now(), x, y]); if (samples.length > 30) samples.shift();
+      set(x, y); renderPicker(); gradientEdited();
+    };
+    const up = () => {
+      removeEventListener('pointermove', go); removeEventListener('pointerup', up);
+      let [vx, vy] = flingVel(samples); [vx, vy] = cap(vx, vy, MAX_COL);
+      if (Math.hypot(vx, vy) < .02) return;
+      const dd = drifts.get(s0) || { g: cur, vh: 0, vs: 0, vv: 0 };
+      if (kind === 'sq') { dd.vh = vx; dd.vs = -vy; } else dd.vv = -vy;
+      drifts.set(s0, dd);
+    };
     go(ev);
     addEventListener('pointermove', go); addEventListener('pointerup', up);
   });
 }
-pickerDrag(sq, (x, y) => { sel.h = Math.min(x, .999); sel.s = 1 - y; });
-pickerDrag(sl, (x, y) => { sel.v = 1 - y; });
+pickerDrag(sq, (x, y) => { sel.h = Math.min(x, .999); sel.s = 1 - y; }, 'sq');
+pickerDrag(sl, (x, y) => { sel.v = 1 - y; }, 'sl');
+function stepDrifts(dt) {
+  if (!drifts.size) return;
+  const touched = new Set();
+  drifts.forEach((d, s) => {
+    if (!GR[d.g] || !GR[d.g].stops.includes(s)) { drifts.delete(s); return; }   // stop removed / gradients replaced
+    s.h = ((s.h + d.vh * dt) % 1 + 1) % 1;                                      // hue wraps round
+    [s.s, d.vs] = bounce(s.s + d.vs * dt, d.vs);
+    [s.v, d.vv] = bounce(s.v + d.vv * dt, d.vv);
+    touched.add(d.g);
+  });
+  touched.forEach(g => rebuildLUT(g));
+  renderPalette();
+  if (touched.has(cur)) { renderBarColors(); if (drifts.has(sel)) renderPicker(); }
+  saveSoon();
+}
+function renderBarColors() {        // cheaper than renderBar: just recolour the bar and its stop dots
+  bar.style.background = cssGradient(GR[cur]);
+  const dots = bar.querySelectorAll('.stop');
+  GR[cur].stops.forEach((s, i) => { if (dots[i]) dots[i].style.background = toHex(hsv2rgb(s.h, s.s, s.v)); });
+}
 
 // ---------------- lil-gui ----------------
-const gui = new GUI({ container: document.getElementById('gui'), title: '4DLO Painter' });
+const gui = new GUI({ container: document.getElementById('gui'), title: '4DLO' });
 const groupChoices = () => ({ ...Object.fromEntries(GROUPS.map((g, i) => [g.name, i])   /* no orders (user, 2026-12-07) */), 'general group…': GENERAL });
 // Choosing a group sets a preset: every orbit of edges under it in a different color (user, 2026-12-07).
 // Orbit k gets gradient k mod 5 and, of that gradient, slice floor(k/5) of ceil(orbits/5), so no two orbits match.
 // Edges the original model left empty stay empty (user, 2026-12-07: "the original had an empty color? Enforce that"),
 // and an orbit made of cycles gets one copy of its gradient around each cycle.
+// Many orbits (more than the gradients): keep it simple (user, 2026-12-07; see notes/preset-colors.md). The orbits are
+// organized into subgroups: the orbits of a bigger group from the menu or the catalog (one containing the active
+// group, with at most as many orbits as there are gradients, as many as possible). Each subgroup gets one whole
+// primary gradient; the orbits inside it are told apart by a "beat": the same gradient, shifted by i/m of its length,
+// so as it rolls they light up one after another.
+const SUPER = new WeakMap();
+function subgroupsOf(orbs) {
+  const grp = activeGroup(), NG = GR.length;
+  if (SUPER.has(grp) && SUPER.get(grp).n === orbs.length) return SUPER.get(grp).lab;
+  const mine = new Set(grp.elements.map(p => p.join(',')));
+  let best = null;
+  for (const G of [...GROUPS, ...catGroups()]) {
+    if (G.elements.length <= grp.elements.length || G.elements.length % grp.elements.length) continue;
+    const keys = new Set(G.elements.map(p => p.join(',')));
+    if ([...mine].some(k => !keys.has(k))) continue;
+    const lab = new Array(96).fill(-1);
+    edgeOrbits(G.elements).forEach((o, i) => o.forEach(e => { lab[e] = i; }));
+    const used = [...new Set(orbs.map(o => lab[o[0]]))];
+    if (used.length > NG || used.length < 2) continue;
+    if (!best || used.length > best.n || (used.length === best.n && G.elements.length < best.order))
+      best = { n: used.length, order: G.elements.length, lab: orbs.map(o => used.indexOf(lab[o[0]])) };
+  }
+  // no such group: consecutive runs of orbits
+  const lab = best ? best.lab : orbs.map((_, k) => Math.floor(k * NG / orbs.length));
+  SUPER.set(grp, { n: orbs.length, lab });
+  return lab;
+}
 function groupPreset() {
   const blank = activeGroup().blank || new Set();
   const orbs = edgeOrbits(groupEls()).filter(o => !blank.has(o[0]));
-  const NG = GR.length, m = Math.ceil(orbs.length / NG);
+  const NG = GR.length;
+  // few orbits: one gradient each; many: subgroups, one gradient each, a beat within
+  const sub = orbs.length <= NG ? orbs.map((_, k) => k) : subgroupsOf(orbs);
+  const size = new Map(), rank = orbs.map((_, k) => { const n = size.get(sub[k]) || 0; size.set(sub[k], n + 1); return n; });
   let out = new Array(96).fill(null);
   orbs.forEach((o, k) => {
+    const g = sub[k] % NG, beat = rank[k] / size.get(sub[k]);
     const cyc = orbitCycle({ e: o[0], f: false });
-    if (cyc) { out = paintLinks(out, cyc, k % NG); return; }
-    for (const [e, f] of orbit(groupEls(), o[0], false)) out[e] = { g: k % NG, f, s: Math.floor(k / NG) / m, c: 1 / m };
+    if (cyc) {
+      const before = out; out = paintLinks(out, cyc, g);
+      if (beat) out.forEach((p, e) => { if (p && p !== before[e]) out[e] = { ...p, s: p.s + beat }; });
+      return;
+    }
+    for (const [e, f] of orbit(groupEls(), o[0], false)) out[e] = { g, f, s: beat, c: 1, m: swapsEnds(e) };
   });
-  PAINT = out; hover = null; lastPlaced = null; lastTap = null; chain = null;
+  PAINT = out; hover = null; lastPlaced = null; lastTap = null; chain = null; handPicked = false;
   showPreview(); record();
 }
 const groupCtl = gui.add(P, 'group', groupChoices()).onChange(v => {
@@ -496,13 +689,16 @@ const genPanel = document.getElementById('genpanel'), genList = document.getElem
 function renderGeneral() {
   genList.replaceChildren(...catGroups().map((g, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'gen' + (i === genPick ? ' on' : '');
-    b.innerHTML = `<span>${g.name}</span><span class="ord">${g.order}</span>`;   // orders shown here, not in the menu (user, 2026-12-07)
+    // order · number of edge orbits, short, at the right of the row, shown only while hovering it (user, 2026-12-07)
+    b.innerHTML = `<span>${g.name}</span><span class="ord">${g.order} · ${g.orbits}</span>`;
     b.onclick = () => { genPick = i; renderGeneral(); groupPreset(); b.blur(); };
     return b;
   }));
   genList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
 }
 function openGeneral() {
+  const gp = document.querySelector('.cpanel[data-key=group]');   // the list lives on the group panel: open it
+  if (gp && gp.classList.contains('collapsed')) { setCollapsed(gp, false); saveSoon(); }
   renderGeneral(); genPanel.hidden = false;
   requestAnimationFrame(() => genPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
@@ -532,9 +728,8 @@ function renderSide() {
   qBtn.setAttribute('aria-label', right ? 'Vertices multiplied on the right by the offset (q•offset); click for offset•q' : 'Vertices multiplied on the left by the offset (offset•q); click for q•offset');
   rotRow.classList.toggle('left', !right);
 }
-qBtn.onclick = () => { P['multiplying on the'] = P['multiplying on the'] === 'right' ? 'left' : 'right'; renderSide(); relayout(); qBtn.blur(); };
+qBtn.onclick = () => { P['multiplying on the'] = P['multiplying on the'] === 'right' ? 'left' : 'right'; renderSide(); relayout(); qBtn.blur(); saveSoon(); };
 rotRow.append(qBtn, pad); renderSide();
-gui.$children.appendChild(rotRow);
 const qLabel = q => { const m = Math.max(...q.map(Math.abs)); return q.map(x => { const n = Math.round(x / m * 1e3) / 1e3;
   return Math.abs(n) === 1 ? (n < 0 ? '<span class="neg">1</span>' : '1') : Math.abs(n) < 1e-6 ? '0' : (Math.round(n * 100) / 100); }).join(''); };
 function cornerLabels() {
@@ -549,30 +744,110 @@ function renderPad() {
   const k = pad.firstChild;
   k.style.left = (P['roll 1000 to 0100 by'] * 100) + '%'; k.style.top = ((1 - P['roll 1000 to 1111 by']) * 100) + '%';
 }
+let layoutQueued = false;            // relayout at most once a frame, however fast pointer events come
+function relayoutSoon() { if (!layoutQueued) { layoutQueued = true; requestAnimationFrame(() => { layoutQueued = false; relayout(); }); } }
+let padVel = [0, 0], padSamples = [];
 function setPad(e) {
   const r = pad.getBoundingClientRect(), cl = v => Math.max(0, Math.min(1, v));
   P['roll 1000 to 0100 by'] = cl((e.clientX - r.left) / r.width);
   P['roll 1000 to 1111 by'] = cl(1 - (e.clientY - r.top) / r.height);
-  renderPad(); relayout();
+  padSamples.push([performance.now(), P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']]); if (padSamples.length > 30) padSamples.shift();
+  renderPad(); relayoutSoon(); saveSoon();
 }
 let padDrag = false;
-pad.addEventListener('pointerdown', e => { padDrag = true; pad.setPointerCapture(e.pointerId); setPad(e); });
+pad.addEventListener('pointerdown', e => { padDrag = true; padVel = [0, 0]; padSamples = []; pad.setPointerCapture(e.pointerId); setPad(e); showQBox(); });
 pad.addEventListener('pointermove', e => { if (padDrag) setPad(e); });
-pad.addEventListener('pointerup', () => { padDrag = false; });
+pad.addEventListener('pointerup', () => {
+  padDrag = false;
+  const v = cap(...flingVel(padSamples), MAX_PAD);
+  padVel = Math.hypot(...v) < .01 ? [0, 0] : v;
+  showQBox();
+});
 pad.addEventListener('keydown', e => {
   const d = { ArrowRight: [.02, 0], ArrowLeft: [-.02, 0], ArrowUp: [0, .02], ArrowDown: [0, -.02] }[e.key];
   if (!d) return;
   e.preventDefault();
   P['roll 1000 to 0100 by'] = Math.max(0, Math.min(1, P['roll 1000 to 0100 by'] + d[0]));
   P['roll 1000 to 1111 by'] = Math.max(0, Math.min(1, P['roll 1000 to 1111 by'] + d[1]));
-  renderPad(); relayout();
+  renderPad(); relayoutSoon(); saveSoon();
 });
+function stepPad(dt) {
+  if (padDrag || (!padVel[0] && !padVel[1])) return;
+  [P['roll 1000 to 0100 by'], padVel[0]] = bounce(P['roll 1000 to 0100 by'] + padVel[0] * dt, padVel[0]);
+  [P['roll 1000 to 1111 by'], padVel[1]] = bounce(P['roll 1000 to 1111 by'] + padVel[1] * dt, padVel[1]);
+  renderPad(); relayout(); saveSoon();
+}
+// While the pad is at rest (not flung, or frozen with Space), a text box under it takes where 1000 should go, as four
+// entries each 1, -1, -, + or 0 (user, 2026-12-07), and moves the knob there (or to the nearest point the pad reaches).
+const qRow = document.createElement('div'); qRow.id = 'qrow';
+qRow.innerHTML = '<span>1000 →</span><input id="qbox" type="text" inputmode="text" autocomplete="off" spellcheck="false" aria-label="Where 1000 goes: four entries, each 1, -1, -, + or 0, separated by spaces, commas or semicolons" data-tip="Where 1000 goes: four entries (1, -1, -, +, 0) separated by spaces, commas or semicolons; Enter moves the knob there">';
+const qBox = qRow.querySelector('input');
+// The box floats over the pad (user, 2026-12-07): it shows while the pad is at rest (or frozen) and the pointer is on
+// the pad or the box; it goes when the pointer moves away, or after 4 s with nothing happening (no pointer movement
+// over it, no typing).
+let qOver = false, qIdle = null;
+const padAtRest = () => frozen || (!padDrag && !padVel[0] && !padVel[1]);
+function qPoke() { clearTimeout(qIdle); qIdle = setTimeout(() => { if (document.activeElement === qBox) qBox.blur(); qRow.hidden = true; }, 4000); }
+function showQBox() {
+  const on = padAtRest() && (qOver || document.activeElement === qBox);
+  if (on && qRow.hidden) qPoke();
+  qRow.hidden = !on;
+  if (!on) clearTimeout(qIdle);
+}
+for (const el of [pad, qRow]) {
+  el.addEventListener('pointerenter', () => { qOver = true; showQBox(); });
+  el.addEventListener('pointerleave', e => {
+    if (e.relatedTarget && (pad.contains(e.relatedTarget) || qRow.contains(e.relatedTarget))) return;
+    qOver = false; if (document.activeElement === qBox) qBox.blur(); showQBox();
+  });
+  el.addEventListener('pointermove', () => { if (!qRow.hidden) qPoke(); });
+}
+qBox.addEventListener('input', qPoke);
+qBox.addEventListener('blur', () => setTimeout(showQBox, 0));
+// entries are delimited by spaces, commas or semicolons (user, 2026-12-07); run together (1+-0) still works
+function parseQ(str) {
+  const val = t => t === '-' ? -1 : t === '+' ? 1 : /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
+  const s = str.trim();
+  let toks = s.split(/[\s,;]+/).filter(Boolean);
+  if (toks.length === 1) { toks = s.match(/[-+]?1|0|[-+]/g); if (!toks || toks.join('') !== s) return null; }
+  if (toks.length !== 4) return null;
+  const q = toks.map(val);
+  return q.every(Number.isFinite) && q.some(x => x) ? q : null;
+}
+function moveToQ(q) {
+  const n = Math.hypot(...q), tq = q.map(x => x / n);
+  const err = (x, y) => { [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']] = [x, y]; const o = offsetQ(); return Math.min(...[1, -1].map(sg => Math.hypot(...o.map((c, k) => c - sg * tq[k])))); };
+  const keep = [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']];
+  let best = [0, 0, Infinity];
+  for (let i = 0; i <= 60; i++) for (let j = 0; j <= 60; j++) { const e = err(i / 60, j / 60); if (e < best[2]) best = [i / 60, j / 60, e]; }
+  for (let st = 1 / 120; st > 1e-5; st /= 2) for (const [dx, dy] of [[st, 0], [-st, 0], [0, st], [0, -st]]) {
+    const x = Math.max(0, Math.min(1, best[0] + dx)), y = Math.max(0, Math.min(1, best[1] + dy)), e = err(x, y);
+    if (e < best[2]) best = [x, y, e];
+  }
+  [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']] = keep;
+  return best;
+}
+qBox.addEventListener('keydown', e => {
+  e.stopPropagation();                // typing here never triggers the app's keys (Space, Backspace...)
+  if (e.key !== 'Enter') return;
+  const q = parseQ(qBox.value);
+  if (!q) { toast('Four entries (1, -1, -, +, 0), separated by spaces, commas or semicolons'); return; }
+  const [x, y, er] = moveToQ(q);
+  P['roll 1000 to 0100 by'] = x; P['roll 1000 to 1111 by'] = y; padVel = [0, 0];
+  renderPad(); relayout(); saveSoon();
+  if (er > 1e-3) toast('Moved to the nearest point the pad reaches');
+});
+document.getElementById('rotbody').append(rotRow, qRow);   // its own collapsible panel (user, 2026-12-07)
 cornerLabels(); renderPad();
-function clearAll() { PAINT = new Array(96).fill(null); hover = null; lastPlaced = null; chain = null; showPreview(); record(); }
+function clearAll() { PAINT = new Array(96).fill(null); hover = null; lastPlaced = null; chain = null; handPicked = false; showPreview(); record(); }
 function relayout() { layoutWithRadii(shownRadius.map(x => x ? {} : null)); }
 
 // ---------------- copy state (Cmd/Ctrl-Option-C) ----------------
 const r4 = x => Math.round(x * 1e4) / 1e4;
+// paint record <-> state array [g, f] or [g, f, s, c], plus a 5th entry 1 when reflected in the middle (m)
+const encPaint = p => !p ? 0 : p.m ? [p.g, p.f ? 1 : 0, r4(p.s ?? 0), r4(p.c ?? 1), 1]
+  : (p.c && p.c !== 1) || p.s ? [p.g, p.f ? 1 : 0, r4(p.s ?? 0), r4(p.c ?? 1)] : [p.g, p.f ? 1 : 0];   // s kept even for a whole gradient (beats)
+const decPaint = p => p ? { g: p[0], f: !!p[1], s: p[2] ?? 0, c: p[3] ?? 1, m: !!p[4] } : null;
 function collectState() {
   return {
     app: APP, saved: new Date().toISOString(), url: location.href,
@@ -580,19 +855,20 @@ function collectState() {
     roll: [r4(P['roll 1000 to 0100 by']), r4(P['roll 1000 to 1111 by'])], side: P['multiplying on the'],
     gradient: cur, lastPlaced,
     gradients: GR.map(gr => [...gr.stops].sort((a, b) => a.p - b.p).map(s => [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v))])),
-    paint: PAINT.map(p => p ? (p.c && p.c !== 1 ? [p.g, p.f ? 1 : 0, r4(p.s), r4(p.c)] : [p.g, p.f ? 1 : 0]) : 0),
+    paint: PAINT.map(encPaint),
     rolling: P.roll, rollSpeed: P['roll speed'],
     camera: { pos: camera.position.toArray().map(r4), target: controls.target.toArray().map(r4) },
   };
 }
 function applyState(o) {
+  if (o.group === 'hypercube') o = { ...o, group: 'compound of three hypercubes' };   // renamed 2026-12-07; old saved states still load
   if (o.gradients) { GR = o.gradients.slice(0, DEFAULT_GRADIENTS.length).map(st => ({ stops: st.map(([p, h]) => mkStop(p, h)) })); GR.forEach((_, g) => rebuildLUT(g)); }
   const gi = GROUPS.findIndex(g => g.name === o.group), ci = gi < 0 ? catGroups().findIndex(g => g.name === o.group) : -1;
   if (gi >= 0) { P.group = lastMenu = gi; genPick = null; closeGeneral(); }
   else if (ci >= 0) { P.group = GENERAL; genPick = ci; openGeneral(); }
   if (o.roll) [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']] = o.roll;
   if (o.side) P['multiplying on the'] = o.side;
-  if (o.paint) PAINT = o.paint.map(p => p ? { g: p[0], f: !!p[1], s: p[2] ?? 0, c: p[3] ?? 1 } : null);
+  if (o.paint) PAINT = o.paint.map(decPaint);
   chain = null;
   if (o.camera) { camera.position.fromArray(o.camera.pos); controls.target.fromArray(o.camera.target); controls.update(); }
   gui.controllersRecursive().forEach(c => c.updateDisplay()); renderPad(); renderSide();
@@ -606,7 +882,7 @@ let toastT;
 function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 1400); }
 async function copyState() {
   const d = new Date();
-  const text = `4DLO Painter state (${d.toLocaleDateString()} ${d.toLocaleTimeString()}):\n` + JSON.stringify(collectState());
+  const text = `4DLO state (${d.toLocaleDateString()} ${d.toLocaleTimeString()}):\n` + JSON.stringify(collectState());
   try { await navigator.clipboard.writeText(text); toast('State copied to clipboard'); }
   catch (e) { prompt('Copy this state:', text); }
 }
@@ -683,41 +959,97 @@ const pngBlob = () => new Promise(res => {
   colorTubes(PAINT); renderer.render(scene, camera);          // committed painting, no hover preview
   renderer.domElement.toBlob(async b => res(new Blob([pngWithState(await b.arrayBuffer(), JSON.stringify(collectState()))], { type: 'image/png' })), 'image/png');
 });
+// "Save as tubing lengths" (user, 2026-12-07): a text file with the length of every edge's arc as shown (the
+// stereographic image of a great-circle arc is a circular arc, or a straight segment), its bending radius and
+// angle, and how the edges connect at the 24 vertices. Units: the projection's unit sphere (the points of S^3 with
+// first coordinate 0 land at distance 1 from the centre); scale to taste.
+function tubingText() {
+  const off = offsetQ(), P3 = VERTS.map(v => stereo(place(v, off)));
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], len = a => Math.hypot(...a);
+  const f = (x, n = 4) => Number.isFinite(x) ? x.toFixed(n) : 'inf';
+  const vName = i => 'V' + String(i + 1).padStart(2, '0'), eName = e => 'E' + String(e + 1).padStart(2, '0');
+  const qs = q => q.map(x => (x < 0 ? '-' : '+') + (Math.abs(x) === 1 ? '1' : Math.abs(x) === .5 ? '½' : '0')).join(' ');
+  const lines = [], d = new Date();
+  lines.push('4DLO tubing lengths', `${d.toLocaleDateString()} ${d.toLocaleTimeString()}`,
+    `group: ${activeGroup().name}; 4D rotation: roll 1000→0100 ${r4(P['roll 1000 to 0100 by'])}, roll 1000→1111 ${r4(P['roll 1000 to 1111 by'])}, ${P['multiplying on the'] === 'right' ? 'q•offset' : 'offset•q'}`,
+    'Units: the unit sphere of the stereographic projection. Each edge is a circular arc (or a straight piece, radius "straight").',
+    '', 'EDGES', ['edge', 'from', 'to', 'length', 'radius', 'angle°', 'painted'].join('\t'));
+  let total = 0;
+  EDGES.forEach(([a, b], e) => {
+    const p = place(VERTS[a], off), q = place(VERTS[b], off), A = P3[a], B = P3[b];
+    const M = stereo(norm4(p.map((x, k) => x + q[k])));                      // image of the arc's midpoint
+    let L, R, ang;
+    const u = sub(A, M), v = sub(B, M), cosM = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (len(u) * len(v));
+    if (![A, B, M].every(x => x.every(Number.isFinite)) || Math.max(len(A), len(B), len(M)) > 1e3) { L = R = ang = Infinity; }
+    else if (cosM < -1 + 1e-9) { L = len(sub(A, B)); R = Infinity; ang = 0; }                // straight
+    else {
+      const th = 2 * (Math.PI - Math.acos(Math.max(-1, Math.min(1, cosM))));       // central angle (inscribed angle at M)
+      R = len(sub(A, B)) / (2 * Math.sin(Math.min(th, 2 * Math.PI - th) / 2) || 1); L = R * th; ang = th * 180 / Math.PI;
+    }
+    if (Number.isFinite(L)) total += L;
+    const pt = PAINT[e];
+    lines.push([eName(e), vName(a), vName(b), f(L), Number.isFinite(R) ? f(R) : (L === Infinity ? 'inf' : 'straight'), f(ang, 2),
+      pt ? `gradient ${pt.g + 1}${pt.f ? ', reversed' : ''}` : '-'].join('\t'));
+  });
+  lines.push('', `total length\t${f(total)}`, '', 'VERTICES (each meets 8 edges)', ['vertex', 'quaternion', 'x', 'y', 'z', 'edges'].join('\t'));
+  VERTS.forEach((v, i) => {
+    const es = EDGES.map((ed, e) => ed.includes(i) ? `${eName(e)}→${vName(ed[0] === i ? ed[1] : ed[0])}` : null).filter(Boolean);
+    lines.push([vName(i), qs(v), ...P3[i].map(x => f(x)), es.join(' ')].join('\t'));
+  });
+  return lines.join('\n') + '\n';
+}
+const TXT_KEY = APP + '-tubingname';
+async function savePicked(kind) {             // fallback (no save picker): plain download with the remembered name
+  const isTxt = kind === 'txt', name = localStorage.getItem(isTxt ? TXT_KEY : SAVE_KEY) || (isTxt ? '4dlo-tubing.txt' : '4dlo-painting.png');
+  const blob = isTxt ? new Blob([tubingText()], { type: 'text/plain' }) : await pngBlob();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (!isTxt) addPainting(collectState(), snapshot(PAINT, 96, false));
+}
+const saveMenu = document.getElementById('savemenu');
+saveMenu.querySelectorAll('button').forEach(b => b.onclick = () => { saveMenu.hidden = true; savePicked(b.dataset.kind); });
+addEventListener('pointerdown', e => { if (!saveMenu.hidden && !e.target.closest('#savemenu,#save')) saveMenu.hidden = true; });
 document.getElementById('save').onclick = async e => {
   e.currentTarget.blur();
-  const name = localStorage.getItem(SAVE_KEY) || '4dlo-painting.png';
+  const last = localStorage.getItem(APP + '-savekind') || 'png';
   if (window.showSaveFilePicker) {               // open the picker first, while the click still counts as a user gesture
-    let h; try { h = await showSaveFilePicker({ id: APP, suggestedName: name, types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }] }); }
+    const PNG = { description: 'PNG image (painting)', accept: { 'image/png': ['.png'] } };
+    const TXT = { description: 'Tubing lengths (text)', accept: { 'text/plain': ['.txt'] } };
+    const name = last === 'txt' ? (localStorage.getItem(TXT_KEY) || '4dlo-tubing.txt') : (localStorage.getItem(SAVE_KEY) || '4dlo-painting.png');
+    let h; try { h = await showSaveFilePicker({ id: APP, suggestedName: name, types: last === 'txt' ? [TXT, PNG] : [PNG, TXT] }); }
     catch (err) { if (err.name !== 'AbortError') toast('Could not save: ' + err.message); return; }
-    try { const w = await h.createWritable(); await w.write(await pngBlob()); await w.close(); localStorage.setItem(SAVE_KEY, h.name); addPainting(collectState(), snapshot(PAINT, 96, false)); }
+    const isTxt = /\.txt$/i.test(h.name);
+    try {
+      const w = await h.createWritable(); await w.write(isTxt ? tubingText() : await pngBlob()); await w.close();
+      localStorage.setItem(isTxt ? TXT_KEY : SAVE_KEY, h.name); localStorage.setItem(APP + '-savekind', isTxt ? 'txt' : 'png');
+      if (!isTxt) addPainting(collectState(), snapshot(PAINT, 96, false));
+    }
     catch (err) { toast('Could not save: ' + err.message); }
     return;
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(await pngBlob());
-  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  addPainting(collectState(), snapshot(PAINT, 96, false));
+  saveMenu.hidden = !saveMenu.hidden;            // Safari / Firefox: pick the kind, the browser picks the folder
 };
 const loadfile = document.getElementById('loadfile');
 document.getElementById('load').onclick = e => { loadfile.click(); e.currentTarget.blur(); };
 loadfile.onchange = async () => {
   const f = loadfile.files[0]; loadfile.value = ''; if (!f) return;
   let st = null; try { st = stateFromPng(await f.arrayBuffer()); } catch {}
-  if (st) { applyState(st); record(); addPainting(st, snapshot(PAINT, 96, false)); toast('Painting loaded'); } else toast('No 4DLO Painter painting in that file');
+  if (st) { applyState(st); record(); addPainting(st, snapshot(PAINT, 96, false)); toast('Painting loaded'); } else toast('No 4DLO painting in that file');
 };
 
 // ---------------- undo / redo / clear: a history of the painting (edges, current gradient) ----------------
 const H = { stack: [], i: -1 }, undoB = document.getElementById('undo'), redoB = document.getElementById('redo');
-const paintKey = () => JSON.stringify({ paint: PAINT.map(p => p ? (p.c && p.c !== 1 ? [p.g, p.f ? 1 : 0, r4(p.s), r4(p.c)] : [p.g, p.f ? 1 : 0]) : 0), gradient: cur, lastPlaced });
+const paintKey = () => JSON.stringify({ paint: PAINT.map(encPaint), gradient: cur, lastPlaced });
 const updUndo = () => { undoB.disabled = H.i <= 0; redoB.disabled = H.i >= H.stack.length - 1; };
 function record() {
   const k = paintKey(); if (k === H.stack[H.i]) return;
-  H.stack.splice(H.i + 1); H.stack.push(k); if (H.stack.length > 300) H.stack.shift(); H.i = H.stack.length - 1; updUndo();
+  H.stack.splice(H.i + 1); H.stack.push(k); if (H.stack.length > 300) H.stack.shift(); H.i = H.stack.length - 1; updUndo(); saveSoon();
 }
 function stepHistory(d) {
   const j = H.i + d; if (j < 0 || j >= H.stack.length) return;
   H.i = j; const o = JSON.parse(H.stack[j]);
-  PAINT = o.paint.map(p => p ? { g: p[0], f: !!p[1], s: p[2] ?? 0, c: p[3] ?? 1 } : null); lastPlaced = o.lastPlaced; hover = null; chain = null; lastTap = null;
-  selectGradient(o.gradient); showPreview(); updUndo();
+  PAINT = o.paint.map(decPaint); lastPlaced = o.lastPlaced; hover = null; chain = null; lastTap = null;
+  selectGradient(o.gradient); showPreview(); updUndo(); saveSoon();
 }
 undoB.onclick = e => { stepHistory(-1); e.currentTarget.blur(); };
 redoB.onclick = e => { stepHistory(1); e.currentTarget.blur(); };
@@ -748,19 +1080,144 @@ addEventListener('pointermove', e => {
 addEventListener('pointerdown', () => { tipQuiet = tipText; tipHide(); }, true);
 document.addEventListener('mouseleave', tipHide);
 
+// ---------------- sound to light (js/sound.js; mic permission is asked on the first click of the mic button) ----------------
+const micBtn = document.getElementById('mic'), fxRow = document.getElementById('fx');   // sensitivity slider removed (user, 2026-12-07); sens stays .5
+const meter = document.getElementById('meter'), mctx = meter.getContext('2d');
+function drawMeter() {
+  const w = meter.width, h = meter.height, b = sound.level(), n = b.length;
+  mctx.clearRect(0, 0, w, h);
+  mctx.fillStyle = '#4f46e5';
+  for (let i = 0; i < n; i++) { const v = b[i] * h; mctx.fillRect(i * w / n + 1, h - v, w / n - 2, v); }
+}
+EFFECTS.forEach(([name, tipText]) => {
+  const bt = document.createElement('button');
+  bt.type = 'button'; bt.textContent = name; bt.dataset.tip = tipText; bt.setAttribute('aria-label', tipText);
+  bt.classList.toggle('on', name === sound.S.effect);
+  bt.onclick = () => { sound.setEffect(name); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === bt)); bt.blur(); saveSoon(); };
+  fxRow.appendChild(bt);
+});
+micBtn.onclick = () => sound.toggle();
+
+// ---------------- view momentum: a fling keeps the view turning, no decay, capped speed (user, 2026-12-07) ----------------
+const sph = new THREE.Spherical(), offV = new THREE.Vector3();
+let orbitVel = [0, 0], orbitPrev = [0, 0], orbitSamples = [], orbitDragging = false;
+const camSph = () => sph.setFromVector3(offV.copy(camera.position).sub(controls.target));
+controls.addEventListener('start', () => { orbitDragging = true; orbitPrev = orbitVel; orbitVel = [0, 0]; orbitSamples = []; });
+controls.addEventListener('change', () => {
+  saveSoon();
+  if (!orbitDragging) return;
+  camSph(); let th = sph.theta;
+  const last = orbitSamples[orbitSamples.length - 1];
+  if (last) th += Math.round((last[1] - th) / (2 * Math.PI)) * 2 * Math.PI;      // unwrap round ±π
+  orbitSamples.push([performance.now(), th, sph.phi]); if (orbitSamples.length > 30) orbitSamples.shift();
+});
+controls.addEventListener('end', () => {
+  orbitDragging = false;
+  const a = orbitSamples[0], b = orbitSamples[orbitSamples.length - 1];
+  if (!a || Math.hypot(b[1] - a[1], b[2] - a[2]) < .01) { orbitVel = orbitPrev; return; }   // a click or a zoom: keep turning
+  const v = cap(...flingVel(orbitSamples), MAX_ORBIT);
+  orbitVel = Math.hypot(...v) < .03 ? [0, 0] : v;
+});
+function stepOrbit(dt) {
+  if (orbitDragging || (!orbitVel[0] && !orbitVel[1])) return;
+  camSph();
+  sph.theta += orbitVel[0] * dt;
+  sph.phi += orbitVel[1] * dt;
+  const lo = .05, hi = Math.PI - .05;
+  if (sph.phi < lo) { sph.phi = 2 * lo - sph.phi; orbitVel[1] = Math.abs(orbitVel[1]); }
+  if (sph.phi > hi) { sph.phi = 2 * hi - sph.phi; orbitVel[1] = -Math.abs(orbitVel[1]); }
+  camera.position.copy(controls.target).add(offV.setFromSpherical(sph));
+  camera.lookAt(controls.target);
+  saveSoon();
+}
+
+// ---------------- Space freezes every animation; Space again lets it go (user, 2026-12-07) ----------------
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input,select,textarea')) return;
+  e.preventDefault();
+  document.activeElement?.blur?.();
+  setFrozen(!frozen);
+});
+// stop / go button on the file panel: the same toggle as Space (user, 2026-12-07)
+const ppBtn = document.getElementById('playpause');
+function setFrozen(v) {
+  frozen = v; showQBox();
+  ppBtn.classList.toggle('frozen', v); ppBtn.setAttribute('aria-pressed', v);
+  ppBtn.dataset.tip = v ? 'Go: start the animation again (Space)' : 'Stop the animation (Space)';
+  ppBtn.setAttribute('aria-label', ppBtn.dataset.tip);
+}
+ppBtn.onclick = e => { setFrozen(!frozen); e.currentTarget.blur(); };
+
+// ---------------- collapsible panels (user, 2026-12-07): all but the group menu and save / load; collapsed, each is
+// just its small icon, and collapsed ones line up in a row ----------------
+const cpanels = [...document.querySelectorAll('.cpanel')];
+function setCollapsed(p, on) {
+  p.classList.toggle('collapsed', on);
+  const b = p.querySelector('.ptog'), name = p.dataset.name;
+  b.setAttribute('aria-expanded', !on);
+  b.dataset.tip = on ? 'Show ' + name : 'Hide ' + name; b.setAttribute('aria-label', b.dataset.tip);
+}
+cpanels.forEach(p => { setCollapsed(p, true);   // default: all closed (user, 2026-12-07)
+  p.querySelector('.ptog').onclick = e => { setCollapsed(p, !p.classList.contains('collapsed')); e.currentTarget.blur(); saveSoon(); }; });
+
+// ---------------- persistence (user, 2026-12-07): the painting, gradients, group, rotation, view, panels and sound
+// settings survive a reload (localStorage); same JSON as the copied state, plus the UI bits ----------------
+const STATE_KEY = APP + '-state';
+const baseCollect = collectState;
+collectState = () => ({ ...baseCollect(), ui: {
+  collapsed: cpanels.filter(p => p.classList.contains('collapsed')).map(p => p.dataset.key),
+  effect: sound.S.effect, clear: clearBrush, panelsV: 2,
+  padVel: padVel.map(r4), orbitVel: orbitVel.map(r4),
+} });
+const baseApply = applyState;
+applyState = o => {
+  baseApply(o);
+  const u = o.ui; if (!u) return;
+  if (u.collapsed && u.panelsV >= 2) cpanels.forEach(p => setCollapsed(p, u.collapsed.includes(p.dataset.key)));
+  if (u.effect) { sound.setEffect(u.effect); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === sound.S.effect)); }
+  if (u.clear) { clearBrush = true; renderPalette(); }
+  if (u.padVel) padVel = u.padVel.slice(); if (u.orbitVel) orbitVel = u.orbitVel.slice();
+  showQBox();
+};
+window.fourDLO = { collectState, applyState, copyState, GROUPS };
+let saveT = null, restoring = true;
+function saveSoon() {
+  if (restoring || saveT) return;
+  saveT = setTimeout(() => { saveT = null; try { localStorage.setItem(STATE_KEY, JSON.stringify(collectState())); } catch {} }, 800);
+}
+addEventListener('pagehide', () => { if (restoring) return; clearTimeout(saveT); saveT = null; try { localStorage.setItem(STATE_KEY, JSON.stringify(collectState())); } catch {} });
+
+// ---------------- embedded in a WordPress page (?embed): no title over the view, no site badges ----------------
+if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embed');
+
 // ---------------- go ----------------
 resize();
 selectGradient(0);
 layoutTubes();
 showPreview();
 buildPanel();
+try { const st = JSON.parse(localStorage.getItem(STATE_KEY)); if (st && st.app === APP) applyState(st); } catch {}
+restoring = false;
+H.stack = []; H.i = -1;
 record();                                        // the opening state is the first undo step
-let lastT = performance.now();
+showQBox();
+let lastT = performance.now(), slowT = 0, frames = 0, frameSum = 0;
 renderer.setAnimationLoop(now => {
-  const dt = Math.min(.1, (now - lastT) / 1000); lastT = now;
-  if (P.roll && P['roll speed'] && shown.some(x => x)) {      // roll speed is in whole gradients per second
-    phase = (phase + P['roll speed'] * dt) % 1; if (phase < 0) phase += 1;
-    colorTubes(shown);
+  const raw = (now - lastT) / 1000, dt = Math.min(.1, raw); lastT = now;
+  // adaptive resolution: if frames run slow for 2 s, step the pixel ratio down (never below 1)
+  frames++; frameSum += raw; slowT += raw;
+  if (slowT > 2) {
+    if (frameSum / frames > 1 / 40 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - .25); renderer.setPixelRatio(pixelRatio); resize(); }
+    slowT = frameSum = frames = 0;
   }
-  controls.update(); renderer.render(scene, camera);
+  if (!frozen) {
+    const listening = sound.tick(dt);
+    stepPad(dt); stepOrbit(dt); stepDrifts(dt);
+    if ((P.roll && P['roll speed'] || listening) && shown.some(x => x)) {      // roll speed is in whole gradients per second
+      if (P.roll) { phase = (phase + P['roll speed'] * dt) % 1; if (phase < 0) phase += 1; }
+      colorTubes(shown);
+    } else if (drifts.size) colorTubes(shown);
+    if (listening) drawMeter();
+  }
+  controls.update(); unblockView(); renderer.render(scene, camera);
 });

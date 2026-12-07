@@ -6,8 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="4DLO Painter">
-<title>The Four Dimensional Light Orchestra</title>
+<meta name="apple-mobile-web-app-title" content="4DLO">
+<title>4DLO</title>
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
   /* panel styling follows Square Squash (claris-recursion/index.html) */
   :root { --surface:#fff; --bg:#f7f7f8; --border:#e5e7eb; --border-strong:#d1d5db; --text-muted:#6b7280; --text:#16181d; --accent:#4f46e5; }
@@ -25,12 +28,17 @@
   #panel > * { flex:none; }
 
   /* palette: 5 gradients, one row, as Square Squash's color row */
-  #pal { display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; }
-  #pal div { aspect-ratio:1; cursor:pointer; border-radius:3px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); }
+  /* gradient swatches and the save-row buttons are one size, smaller than before, to leave room (user, 2026-12-07) */
+  :root { --sw:38px; }
+  #pal { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding:2px 0; }
+  #pal div { width:var(--sw); height:var(--sw); flex:none; cursor:pointer; border-radius:4px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); }
+  #pal div.clear { background:repeating-conic-gradient(#d1d5db 0 25%, #fff 0 50%) 50%/12px 12px; position:relative; }
+  #pal div.clear::after { content:''; position:absolute; inset:5px; border:1.5px dashed #9ca3af; border-radius:3px; }
+  #editor.dim { opacity:.4; }
   #pal div.on { outline:3.5px solid #16181d; outline-offset:2px; position:relative; z-index:1; }
 
   /* gradient editor (from the old gradient_designer.html) */
-  #bar { position:relative; height:34px; border-radius:4px; cursor:crosshair; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); margin:4px 8px 6px; touch-action:none; }
+  #bar { position:relative; height:34px; border-radius:4px; cursor:crosshair; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); margin:14px 8px 6px; touch-action:none; }
   #bar .stop { position:absolute; top:50%; width:18px; height:18px; border-radius:50%; border:2px solid #fff; box-sizing:border-box;
                transform:translate(-50%,-50%); box-shadow:0 0 0 1px rgba(0,0,0,.45), 0 2px 4px rgba(0,0,0,.35); cursor:grab; touch-action:none; }
   #bar .stop.on { width:24px; height:24px; box-shadow:0 0 0 2px var(--accent), 0 2px 4px rgba(0,0,0,.35); z-index:2; }
@@ -54,16 +62,32 @@
                 font:13px/16px system-ui, sans-serif; text-align:center; opacity:0; transition:opacity .12s; }
   #presets .ib:hover .x { opacity:1; }
   @media (pointer: coarse) { #presets .x { opacity:.8; width:20px; height:20px; line-height:20px; } }
-  #saverow { padding:8px; }
-  #saverow { grid-template-columns:repeat(5, 1fr); }
-  #saverow .ib { padding:7px; }
+  #saverow { display:flex; gap:6px; justify-content:space-between; padding:0 2px; position:relative; }
+  #presets { margin-top:10px; }
+  /* stop / go for all animation, same as Space (user, 2026-12-07) */
+  #playpause .ic-go { display:none; } #playpause.frozen .ic-stop { display:none; } #playpause.frozen .ic-go { display:block; }
+  #playpause.frozen { color:var(--accent); border-color:var(--accent); }
+  #saverow .ib { width:var(--sw); height:var(--sw); padding:6px; aspect-ratio:auto; box-sizing:border-box; }
+  #savemenu { position:absolute; top:calc(var(--sw) + 6px); left:0; z-index:8; background:#fff; border:1px solid var(--border-strong); border-radius:6px;
+              box-shadow:0 4px 14px rgba(0,0,0,.15); padding:4px; display:flex; flex-direction:column; }
+  #savemenu[hidden] { display:none; }
+  #savemenu button { font:inherit; font-size:16.5px; text-align:left; background:none; border:0; border-radius:4px; padding:6px 10px; cursor:pointer; color:var(--text); }
+  #savemenu button:hover { background:var(--bg); }
   #saverow .ib:disabled { opacity:.35; cursor:default; }
   /* 4D roll pad: x = roll 1000 to 0100, y = roll 1000 to 1111; corners labelled with where 1000 goes */
-  #rotrow { display:flex; align-items:center; gap:4px; margin:22px 10px 10px; }
+  #rotrow { display:flex; align-items:center; gap:4px; margin:4px 6px 6px; }
+  /* the 1000 -> q box floats over the bottom of the pad (user, 2026-12-07) */
+  #rotbody { position:relative; }
+  #qrow { position:absolute; left:58px; right:14px; bottom:40px; z-index:3; display:flex; align-items:center; gap:8px; padding:6px 8px;
+          background:rgba(255,255,255,.97); border:1px solid var(--border-strong); border-radius:6px; box-shadow:0 4px 14px rgba(0,0,0,.18);
+          font:16.5px/1 ui-monospace, Menlo, monospace; color:var(--text-muted); }
+  #qrow[hidden] { display:none; }
+  #qrow input { flex:1; min-width:0; font:18px ui-monospace, Menlo, monospace; padding:5px 8px; border:1px solid var(--border-strong); border-radius:5px; color:var(--text); }
+  #qrow input:focus { outline:2px solid var(--accent); outline-offset:0; border-color:transparent; }
   #rotrow.left { flex-direction:row-reverse; }
-  #gui #rotrow .qside { width:auto; height:auto; flex:none; font:600 22px/1 ui-monospace, Menlo, monospace; color:var(--text); background:none; border:1px solid transparent;
+  #rotrow .qside { width:auto; height:auto; flex:none; font:600 22px/1 ui-monospace, Menlo, monospace; color:var(--text); background:none; border:1px solid transparent;
                    border-radius:5px; padding:6px 4px; cursor:pointer; }
-  #gui #rotrow .qside:hover { border-color:var(--accent); color:var(--accent); background:#eef2ff; }   /* looks clickable (user, 2026-12-07) */
+  #rotrow .qside:hover { border-color:var(--accent); color:var(--accent); background:#eef2ff; }   /* looks clickable (user, 2026-12-07) */
   #rollpad { flex:1 1 0; min-width:0; position:relative; aspect-ratio:1; margin:0; border:1px solid var(--border-strong); border-radius:5px; cursor:crosshair; touch-action:none;
              background:#fff linear-gradient(#e5e7eb,#e5e7eb) center/1px 100% no-repeat; }
   #rollpad::after { content:''; position:absolute; inset:0; background:linear-gradient(#e5e7eb,#e5e7eb) center/100% 1px no-repeat; pointer-events:none; }
@@ -90,24 +114,43 @@
   #gui .nolabel > .widget { justify-content:center; }   /* group menu centred (user, 2026-12-07) */
   #gui .nolabel select { text-align:center; }
   #genpanel[hidden] { display:none; }
-  #genpanel { position:relative; padding-top:38px; }
-  #genclose { position:absolute; top:6px; left:8px; width:24px; height:24px; border-radius:50%; border:1.5px solid var(--border-strong);
+  #genpanel { position:relative; padding-top:10px; margin-top:12px; border-top:1px solid var(--border); }   /* on the group panel, under the menu (user, 2026-12-07) */
+  #genclose { position:absolute; top:10px; left:2px; width:24px; height:24px; border-radius:50%; border:1.5px solid var(--border-strong);
               background:var(--surface); color:var(--text-muted); font-size:18px; line-height:1; display:grid; place-items:center; padding:0; cursor:pointer; }
   #genclose:hover { background:var(--bg); color:var(--text); border-color:var(--text-muted); }
-  @media (pointer: coarse) { #genclose { width:36px; height:36px; font-size:24px; } #genpanel { padding-top:50px; } }
-  .genhead { position:absolute; top:8px; left:42px; right:8px; font-weight:600; font-size:18px; }
+  @media (pointer: coarse) { #genclose { width:36px; height:36px; font-size:24px; } #genpanel { padding-top:10px; } .genhead { margin-left:44px; min-height:36px; } }
+  .genhead { position:static; margin:0 4px 8px 36px; min-height:26px; font-weight:600; font-size:18px; }
   #genlist { max-height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:2px; }
   #genlist .gen { display:flex; justify-content:space-between; gap:8px; text-align:left; font:inherit; font-size:16.5px; color:var(--text);
                   background:#fff; border:1px solid transparent; border-radius:5px; padding:5px 8px; cursor:pointer; }
   #genlist .gen:hover { border-color:var(--border-strong); }
   #genlist .gen.on { border-color:var(--accent); background:#eef2ff; }
-  #genlist .gen .ord { color:var(--text-muted); }
+  .genhead { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; column-gap:8px; }
+  #geninfo { font-weight:400; font-size:16.5px; color:var(--text-muted); white-space:nowrap; visibility:hidden; }
+  #genpanel:hover #geninfo { visibility:visible; }
+  #genlist .gen { white-space:nowrap; }
+  #genlist .gen .ord { color:var(--text-muted); visibility:hidden; }
+  #genlist .gen:hover .ord { visibility:visible; }
+  @media (hover: none) { #genlist .gen.on .ord, #geninfo { visibility:visible; } }
   #gui .lil-gui select, #gui .lil-gui .display { border:1px solid var(--border-strong); }
   #gui .lil-gui .slider { background:#fff; border:1px solid var(--border-strong); }
   #gui .lil-gui .fill { border-right-color:var(--accent); }
   #gui .lil-gui button { border:1px solid var(--border-strong); background:#fff; }
   #gui .lil-gui .folder > .title { font-weight:600; }
 
+  /* collapsible panels (user, 2026-12-07): collapsed, a panel is just its small icon; collapsed ones share a row */
+  #cpanels { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-start; }
+  .cpanel { flex:1 1 100%; position:relative; min-width:0; box-sizing:border-box; padding-top:44px; }
+  .cpanel .ptog { position:absolute; top:5px; left:6px; width:34px; height:34px; padding:4px; border:0; background:none; border-radius:5px;
+                  color:var(--text-muted); cursor:pointer; display:grid; }
+  .cpanel .ptog:hover { color:var(--accent); background:#eef2ff; }
+  .cpanel .ptog svg { width:100%; height:100%; display:block; }
+  .cpanel.collapsed { flex:0 0 auto; padding:0; border:0; background:none; box-shadow:none; }
+  .cpanel.collapsed .pbody { display:none; }
+  /* collapsed: the standard 51px icon button (ui-guidelines, Icon button size), glyph scaled with it */
+  .cpanel.collapsed .ptog { position:static; width:51px; height:51px; padding:10px; border:1px solid var(--border-strong); border-radius:6px; background:var(--surface); }
+  .cpanel.collapsed .ptog:hover { background:var(--bg); }
+  #cpanels { gap:5px; }
   #toast { position:fixed; top:14px; right:14px; z-index:60; background:rgba(22,24,29,.88); color:#fff; font-size:13px; padding:7px 11px;
            border-radius:6px; pointer-events:none; opacity:0; transition:opacity .2s; }
   #toast.show { opacity:1; }
@@ -117,44 +160,95 @@
   #apptitle .big { font:600 clamp(24px, 2.6vw, 40px)/1.15 system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; letter-spacing:.01em; color:#fff; opacity:.92; white-space:nowrap;
                    text-shadow:0 0 4px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45), 0 2px 28px rgba(0,0,0,.4); }
   /* hovering the title shows its links (as Chair44 drawer's title panel: dark gray, light text, small shadow to the SE) */
-  #titleLinks { display:none; position:absolute; left:0; top:100%; margin-top:14px; white-space:nowrap; text-align:left;
+  .titleLinks { display:none; position:absolute; left:0; top:100%; margin-top:14px; white-space:nowrap; text-align:left;
                 background:#3a3f4a; border:1px solid #4b515d; border-radius:5px; padding:8px 12px; line-height:1.6;
                 box-shadow:3px 3px 6px rgba(0,0,0,.45); font-size:19.5px; }
-  #titleLinks::before { content:""; position:absolute; left:0; right:0; top:-16px; height:16px; }   /* hover bridge */
-  #titleLinks a { display:block; color:#e6e9ef; text-decoration:none; }
-  #titleLinks a:hover { text-decoration:underline; }
-  #apptitle:hover #titleLinks { display:block; }
+  .titleLinks::before { content:""; position:absolute; left:0; right:0; top:-16px; height:16px; }   /* hover bridge */
+  .titleLinks a { display:block; color:#e6e9ef; text-decoration:none; }
+  .titleLinks a:hover { text-decoration:underline; }
+  #apptitle:hover .titleLinks, #paneltitle:hover .titleLinks { display:block; }
+  /* "4DLO" at the top of the panel, with the same links pop-up as the title (user, 2026-12-07) */
+  #paneltitle { position:relative; z-index:6; align-self:flex-start; user-select:none; cursor:default; }
+  #paneltitle .big { font:600 28.5px/1.15 system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; color:var(--text); }
+  #paneltitle .titleLinks { position:fixed; top:calc(62px + env(safe-area-inset-top)); right:calc(16px + env(safe-area-inset-right)); left:auto; margin-top:0; }   /* fixed, so the panel (overflow:auto) does not clip it; it opens leftward over the view */
+  /* sound to light panel (js/sound.js) */
+  .sndhead { display:flex; align-items:center; gap:10px; padding:4px 4px 0; }
+  .sndhead .lbl { font-weight:600; font-size:18px; flex:1; }
+  /* mic button on the sound panel, top right (user, 2026-12-07) */
+  #mic { position:absolute; top:5px; right:6px; width:var(--sw); height:var(--sw); padding:6px; box-sizing:border-box; }
+  #soundpanel:not(.collapsed) { padding-top:50px; }
+  #mic .slash { display:block; } #mic.on .slash { display:none; }
+  #meter { display:block; width:100%; height:28px; margin:0 0 2px; background:#fff; border-radius:4px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); opacity:.45; }
+  #soundpanel.live #meter { opacity:1; }
+  #fx { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
+  #fx button { flex:1 1 auto; font:inherit; font-size:16.5px; color:var(--text); background:#fff; border:1px solid var(--border-strong); border-radius:5px; padding:5px 8px; cursor:pointer; }
+  #fx button:hover { background:var(--bg); }
+  #fx button.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); color:var(--accent); background:#eef2ff; }
+  body.embed #apptitle { display:none; }
+  /* top of the panel: 4DLO, the tag line and the mic on one line; the save row spread to the plates' width below it */
+  #titlerow { display:flex; align-items:center; gap:12px; padding:0 2px; }
+  #titlerow em { flex:1; min-width:0; text-align:left; font-size:16.5px; line-height:1.25; color:var(--text-muted); }
 </style>
 </head>
 <body>
 <div id="stage"></div>
 <div id="apptitle">
-  <div class="big">The Four Dimensional Light Orchestra</div>
-  <div id="titleLinks">
+  <div class="big">Four-Dimensional Light Orchestra</div>
+  <div class="titleLinks">
     <a href="https://archive.bridgesmathart.org/2026/bridges2026-237.html" target="_blank" rel="noopener">The 4DLO and Other Tubing Models of S³ Symmetry (Bridges 2026)</a>
     <a href="https://chaimgoodmanstrauss.com/4-d-l-o/" target="_blank" rel="noopener">More about the 4DLO</a>
   </div>
 </div>
 <div id="panel">
-  <div class="plate icons" id="presets" aria-label="Saved paintings"></div>
-  <div class="icons" id="saverow"><button id="save" class="ib" aria-label="Save painting (PNG)" data-tip="Save painting (PNG)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="load" class="ib" aria-label="Load a saved painting" data-tip="Load a saved 4DLO Painter PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="undo" class="ib" aria-label="Undo" data-tip="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ib" aria-label="Redo" data-tip="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button><button id="clear" class="ib" aria-label="Clear all" data-tip="Clear all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg></button><input type="file" id="loadfile" hidden></div>
-  <div class="plate" id="gui"></div>
-  <div class="plate"><div id="pal" aria-label="Gradient"></div></div>
-  <div class="plate">
+  <div id="titlerow">
+  <div id="paneltitle"><span class="big">4DLO</span>
+    <div class="titleLinks">
+      <a href="https://archive.bridgesmathart.org/2026/bridges2026-237.html" target="_blank" rel="noopener">The 4DLO and Other Tubing Models of S³ Symmetry (Bridges 2026)</a>
+      <a href="https://chaimgoodmanstrauss.com/4-d-l-o/" target="_blank" rel="noopener">More about the 4DLO</a>
+    </div>
+  </div>
+  <em>Make some funny noises!</em>
+  </div>
+  <div id="cpanels">
+  <section class="plate cpanel" data-key="file" data-name="save, load and undo"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><rect x="8" y="13" width="8" height="5" rx=".5"/></svg></button><div class="pbody">
+  <div id="saverow"><button id="save" class="ib" aria-label="Save painting (PNG) or tubing lengths (text)" data-tip="Save the painting (PNG) or the tubing lengths (text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="load" class="ib" aria-label="Load a saved painting" data-tip="Load a saved 4DLO PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="undo" class="ib" aria-label="Undo" data-tip="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ib" aria-label="Redo" data-tip="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button><button id="clear" class="ib" aria-label="Clear all" data-tip="Clear all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg></button><button id="playpause" class="ib" type="button" aria-pressed="false" aria-label="Stop the animation (Space)" data-tip="Stop the animation (Space)"><svg class="ic-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg><svg class="ic-go" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg></button><input type="file" id="loadfile" hidden>
+    <div id="savemenu" hidden><button type="button" data-kind="png">Painting (PNG)</button><button type="button" data-kind="txt">Tubing lengths (text)</button></div></div>
+  <div class="icons" id="presets" aria-label="Saved paintings"></div>
+  </div></section>
+  <section class="plate cpanel" data-key="group" data-name="symmetry group"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z"/><path d="M12 2.5v19M3.8 7.25l16.4 9.5M20.2 7.25L3.8 16.75"/></svg></button><div class="pbody"><div id="gui"></div>
+  <div id="genpanel" hidden>
+    <button id="genclose" type="button" aria-label="Close the general group list" data-tip="Close (back to the menu's group)">&times;</button>
+    <div class="genhead">General group <span id="geninfo">order · orbits</span></div>
+    <div id="genlist"></div>
+  </div></section>
+  <section class="plate cpanel" data-key="rot" data-name="4D rotation"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M17.7 3v3.6h-3.6"/><path d="M6.3 21v-3.6h3.6"/></svg></button><div class="pbody" id="rotbody"></div></section>
+  <section class="plate cpanel" data-key="color" data-name="colors"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.4-1-1.6-1-3 0-1 .8-2 2-2h2.5A3.5 3.5 0 0 0 21 10.5C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.3"/><circle cx="10.5" cy="7.3" r="1.3"/><circle cx="15.5" cy="7.8" r="1.3"/></svg></button><div class="pbody">
+    <div id="pal" aria-label="Gradient"></div>
+    <div id="editor">
     <div id="bar" aria-label="Gradient stops"></div>
     <div id="picker"><canvas id="sq" width="256" height="256" aria-label="Hue and saturation"></canvas><canvas id="sl" width="26" height="256" aria-label="Brightness"></canvas></div>
+    </div>
+  </div></section>
+  <section class="plate cpanel" id="soundpanel" data-key="sound" data-name="sound to light"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h0"/></svg></button><div class="pbody">
+    <button id="mic" class="ib" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+    <canvas id="meter" width="276" height="56" aria-hidden="true"></canvas>
+    <div id="fx" role="group" aria-label="Effect"></div>
+  </div></section>
   </div>
-  <div class="plate" id="genpanel" hidden>
-    <button id="genclose" type="button" aria-label="Close the general group list" data-tip="Close (back to the menu's group)">&times;</button>
-    <div class="genhead">General group</div>
-    <div id="genlist"></div>
   </div>
 </div>
 <div id="toast"></div>
 <div id="tip"></div>
-<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071540" } }</script>
-<script type="module" src="js/main.js?v=202612071930"></script>
-<script src="https://chaimgoodmanstrauss.com/gallery-button.js" defer></script>
-<script src="https://chaimgoodmanstrauss.com/under-construction.js" data-pos="bottom-left" defer></script>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071745" } }</script>
+<script type="module" src="js/main.js?v=202612071745"></script>
+<script>
+  // site badges (not when embedded in a WordPress page, ?embed): the gallery button, and where the under-construction
+  // sign was, a link to the archived original 4DLO viewer (user, 2026-12-07)
+  if (!new URLSearchParams(location.search).has('embed')) for (const [src, data] of [
+    ['https://chaimgoodmanstrauss.com/gallery-button.js', {}],
+    ['https://chaimgoodmanstrauss.com/old-version.js?v=3', { href: 'https://chaimgoodmanstrauss.com/4dlo-archive/', label: 'Original 4DLO viewer (archived)', pos: 'bottom-left' }]]) {
+    const sc = document.createElement('script'); sc.src = src; sc.defer = true; Object.assign(sc.dataset, data); document.body.appendChild(sc);
+  }
+</script>
 </body>
 </html>

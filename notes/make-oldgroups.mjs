@@ -29,7 +29,7 @@ const byName = Object.fromEntries(oldGroups().map(g => [g.name.split(' ')[0], g.
 const CANDIDATES = [   // [menu name, elements, blank: edges the original model left empty (kept empty in presets)]
   ['gray codes (single edges)', [VERTS.map((_, i) => i)]],
   ['twentyfourcell', modelGroup('twentyfourcell'), blankOf.twentyfourcell],
-  ['hypercube', modelGroup('hypercube'), blankOf.hypercube],
+  ['compound of three hypercubes', modelGroup('hypercube'), blankOf.hypercube],
   ['cycles', modelGroup('cycles'), blankOf.cycles],
   ['all cycles', modelGroup('all cycles'), blankOf['all cycles']],
   ['octahedron', modelGroup('octahedron'), blankOf.octahedron],
