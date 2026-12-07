@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="4DLO Painter">
+<title>4DLO Painter</title>
+<style>
+  /* panel styling follows Square Squash (claris-recursion/index.html) */
+  :root { --surface:#fff; --bg:#f7f7f8; --border:#e5e7eb; --border-strong:#d1d5db; --text-muted:#6b7280; --text:#16181d; --accent:#4f46e5; }
+  html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; }
+  body { position:fixed; inset:0; font:18px/1.35 system-ui, -apple-system, sans-serif; color:var(--text); background:#170630;
+         display:flex; -webkit-text-size-adjust:100%; }
+  #stage { flex:1; position:relative; min-width:0; touch-action:none; }
+  #stage canvas { display:block; width:100%; height:100%; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
+  #stage canvas.drag { cursor:grabbing; }
+  #panel { width:310px; flex:none; background:var(--surface); padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) 16px; overflow-y:auto;
+           touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+           box-sizing:border-box; border-left:1px solid var(--border); }
+  h1 { font-size:28.5px; line-height:1.15; margin:0 0 22px; font-weight:600; white-space:nowrap; }
+  .plate { background:#eef0f3; border:1px solid var(--border); border-radius:10px; padding:7px; box-shadow:inset 0 1px 2px rgba(0,0,0,.06); }
+  .plate + .plate { margin-top:12px; }
+
+  /* palette: 5 gradients, one row, as Square Squash's color row */
+  #pal { display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; }
+  #pal div { aspect-ratio:1; cursor:pointer; border-radius:3px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); }
+  #pal div.on { outline:3.5px solid #16181d; outline-offset:2px; position:relative; z-index:1; }
+
+  /* gradient editor (from the old gradient_designer.html) */
+  #bar { position:relative; height:34px; border-radius:4px; cursor:crosshair; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); margin:4px 8px 6px; touch-action:none; }
+  #bar .stop { position:absolute; top:50%; width:18px; height:18px; border-radius:50%; border:2px solid #fff; box-sizing:border-box;
+               transform:translate(-50%,-50%); box-shadow:0 0 0 1px rgba(0,0,0,.45), 0 2px 4px rgba(0,0,0,.35); cursor:grab; touch-action:none; }
+  #bar .stop.on { width:24px; height:24px; box-shadow:0 0 0 2px var(--accent), 0 2px 4px rgba(0,0,0,.35); z-index:2; }
+  #bar .stop.gone { opacity:.25; }
+  #picker { display:flex; gap:8px; margin-top:10px; }
+  #sq, #sl { display:block; border-radius:3px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); touch-action:none; cursor:crosshair; }
+  #sq { flex:1; min-width:0; height:150px; }
+  #sl { width:26px; height:150px; }
+
+  /* group / saved-painting buttons: Square Squash's icon buttons, 4 to a row */
+  .icons { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .ib { aspect-ratio:1; padding:4px; border:1px solid var(--border-strong); border-radius:6px; background:var(--surface); cursor:pointer; color:var(--text-muted); display:grid; }
+  .ib:hover { background:var(--bg); color:var(--text); }
+  .ib.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); color:var(--accent); }
+  .ib svg { width:100%; height:100%; display:block; }
+  #presets[hidden] { display:none; }
+  #presets { max-height:300px; overflow-y:auto; grid-auto-rows:max-content; align-content:start; }
+  #presets .ib { position:relative; padding:0; overflow:hidden; background:#170630; }
+  #presets .ib img { width:100%; height:100%; display:block; pointer-events:none; }
+  #presets .x { position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:rgba(255,255,255,.9); color:#444;
+                font:13px/16px system-ui, sans-serif; text-align:center; opacity:0; transition:opacity .12s; }
+  #presets .ib:hover .x { opacity:1; }
+  @media (pointer: coarse) { #presets .x { opacity:.8; width:20px; height:20px; line-height:20px; } }
+  #saverow { margin-top:12px; padding:8px; }
+  #saverow { grid-template-columns:repeat(5, 1fr); }
+  #saverow .ib { padding:7px; }
+  #saverow .ib:disabled { opacity:.35; cursor:default; }
+  /* 4D roll pad: x = roll 1000 to 0100, y = roll 1000 to 1111; corners labelled with where 1000 goes */
+  #rotrow { display:flex; align-items:center; gap:4px; margin:6px 10px 10px; }
+  #rotrow.left { flex-direction:row-reverse; }
+  #gui #rotrow .qside { width:auto; height:auto; flex:none; font:600 22px/1 ui-monospace, Menlo, monospace; color:var(--text); background:none; border:1px solid transparent;
+                   border-radius:5px; padding:6px 4px; cursor:pointer; }
+  #gui #rotrow .qside:hover { border-color:var(--border-strong); }
+  #rollpad { flex:1 1 0; min-width:0; position:relative; aspect-ratio:1; margin:0; border:1px solid var(--border-strong); border-radius:5px; cursor:crosshair; touch-action:none;
+             background:#fff linear-gradient(#e5e7eb,#e5e7eb) center/1px 100% no-repeat; }
+  #rollpad::after { content:''; position:absolute; inset:0; background:linear-gradient(#e5e7eb,#e5e7eb) center/100% 1px no-repeat; pointer-events:none; }
+  #rollpad:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #rollpad .knob { position:absolute; z-index:1; width:16px; height:16px; border-radius:50%; background:var(--accent); border:2px solid #fff;
+                   box-shadow:0 0 0 1px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.3); transform:translate(-50%,-50%); pointer-events:none; }
+  #rollpad span { position:absolute; font:16.5px/1 ui-monospace, Menlo, monospace; color:var(--text-muted); pointer-events:none; letter-spacing:.04em; }
+  #rollpad span .neg { position:static; text-decoration:overline; font:inherit; }
+  #rollpad .tl { top:5px; left:6px; } #rollpad .tr { top:5px; right:6px; } #rollpad .bl { bottom:5px; left:6px; } #rollpad .br { bottom:5px; right:6px; }
+  #tip { position:fixed; z-index:50; pointer-events:none; background:rgba(255,255,255,.96); border:1px solid #d1d5db; border-radius:5px;
+         color:#6b7280; font-size:18px; padding:5px 9px; line-height:1.35; max-width:250px; box-shadow:0 2px 8px rgba(0,0,0,.08);
+         opacity:0; transition:opacity .12s; }
+  #tip.show { opacity:1; }
+  @media (pointer: coarse) { #tip { display:none; } }
+
+  /* lil-gui, restyled to sit on a plate */
+  #gui .lil-gui { --background-color:transparent; --widget-color:#fff; --hover-color:#f3f4f6; --focus-color:#fff; --number-color:var(--accent);
+                  --string-color:var(--text); --text-color:var(--text); --title-background-color:transparent; --title-text-color:var(--text-muted);
+                  --font-family:system-ui, -apple-system, sans-serif; --font-size:18px; --input-font-size:18px; --widget-height:32px;
+                  --name-width:42%; --slider-knob-width:3px; --padding:5px; --spacing:6px; --widget-border-radius:5px; --folder-indent:0px; }
+  #gui .lil-gui.root { width:100% !important; }
+  #gui .lil-gui.root > .title { display:none; }
+  #gui .lil-gui select, #gui .lil-gui .display { border:1px solid var(--border-strong); }
+  #gui .lil-gui .slider { background:#fff; border:1px solid var(--border-strong); }
+  #gui .lil-gui .fill { border-right-color:var(--accent); }
+  #gui .lil-gui button { border:1px solid var(--border-strong); background:#fff; }
+  #gui .lil-gui .folder > .title { font-weight:600; }
+
+  #toast { position:fixed; top:14px; right:14px; z-index:60; background:rgba(22,24,29,.88); color:#fff; font-size:13px; padding:7px 11px;
+           border-radius:6px; pointer-events:none; opacity:0; transition:opacity .2s; }
+  #toast.show { opacity:1; }
+  @media (max-width: 700px) { body { flex-direction:column; } #panel { width:100%; height:45%; border-left:0; border-top:1px solid var(--border); } }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="panel">
+  <h1>4DLO Painter</h1>
+  <div class="plate"><div id="pal" aria-label="Gradient"></div></div>
+  <div class="plate">
+    <div id="bar" aria-label="Gradient stops"></div>
+    <div id="picker"><canvas id="sq" width="256" height="256" aria-label="Hue and saturation"></canvas><canvas id="sl" width="26" height="256" aria-label="Brightness"></canvas></div>
+  </div>
+  <div class="plate icons" id="presets" aria-label="Saved paintings"></div>
+  <div class="icons" id="saverow"><button id="save" class="ib" aria-label="Save painting (PNG)" data-tip="Save painting (PNG)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="load" class="ib" aria-label="Load a saved painting" data-tip="Load a saved 4DLO Painter PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="undo" class="ib" aria-label="Undo" data-tip="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redo" class="ib" aria-label="Redo" data-tip="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button><button id="clear" class="ib" aria-label="Clear all" data-tip="Clear all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg></button><input type="file" id="loadfile" hidden></div>
+  <div class="plate" id="gui"></div>
+</div>
+<div id="toast"></div>
+<div id="tip"></div>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071540" } }</script>
+<script type="module" src="js/main.js?v=202612071750"></script>
+<script src="https://chaimgoodmanstrauss.com/gallery-button.js" defer></script>
+<script src="https://chaimgoodmanstrauss.com/under-construction.js" data-pos="bottom-left" defer></script>
+</body>
+</html>
