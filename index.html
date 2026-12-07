@@ -29,9 +29,10 @@
 
   /* palette: 5 gradients, one row, as Square Squash's color row */
   /* gradient swatches and the save-row buttons are one size, smaller than before, to leave room (user, 2026-12-07) */
-  :root { --sw:38px; }
-  #pal { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding:2px 0; }
-  #pal div { width:var(--sw); height:var(--sw); flex:none; cursor:pointer; border-radius:4px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); }
+  /* every button on the open panels is one size (user, 2026-12-07: larger, all the same; not the panel icons) */
+  :root { --sw:64px; }
+  #pal { display:grid; grid-template-columns:repeat(3, var(--sw)); gap:10px 14px; justify-content:center; padding:2px 0; }
+  #pal div { width:var(--sw); height:var(--sw); flex:none; cursor:pointer; border-radius:6px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); }
   #pal div.clear { background:repeating-conic-gradient(#d1d5db 0 25%, #fff 0 50%) 50%/12px 12px; position:relative; }
   #pal div.clear::after { content:''; position:absolute; inset:5px; border:1.5px dashed #9ca3af; border-radius:3px; }
   #editor.dim { opacity:.4; }
@@ -62,13 +63,14 @@
                 font:13px/16px system-ui, sans-serif; text-align:center; opacity:0; transition:opacity .12s; }
   #presets .ib:hover .x { opacity:1; }
   @media (pointer: coarse) { #presets .x { opacity:.8; width:20px; height:20px; line-height:20px; } }
-  #saverow { display:flex; gap:6px; justify-content:space-between; padding:0 2px; position:relative; }
-  #presets { margin-top:10px; }
+  #saverow { display:grid; grid-template-columns:repeat(3, var(--sw)); gap:10px 14px; justify-content:center; padding:0 2px; position:relative; }
+  /* saved presets: their own subpanel, set apart from the save row (user, 2026-12-07) */
+  #presets { margin-top:22px; padding:6px; border-radius:8px; background:#e2e5ea; box-shadow:inset 0 1px 2px rgba(0,0,0,.08); }
   /* stop / go for all animation, same as Space (user, 2026-12-07) */
   #playpause .ic-go { display:none; } #playpause.frozen .ic-stop { display:none; } #playpause.frozen .ic-go { display:block; }
   #playpause.frozen { color:var(--accent); border-color:var(--accent); }
-  #saverow .ib { width:var(--sw); height:var(--sw); padding:6px; aspect-ratio:auto; box-sizing:border-box; }
-  #savemenu { position:absolute; top:calc(var(--sw) + 6px); left:0; z-index:8; background:#fff; border:1px solid var(--border-strong); border-radius:6px;
+  #saverow .ib { width:var(--sw); height:var(--sw); padding:12px; aspect-ratio:auto; box-sizing:border-box; border-radius:8px; }
+  #savemenu { position:absolute; top:calc(var(--sw) + 6px); left:8px; z-index:8; background:#fff; border:1px solid var(--border-strong); border-radius:6px;
               box-shadow:0 4px 14px rgba(0,0,0,.15); padding:4px; display:flex; flex-direction:column; }
   #savemenu[hidden] { display:none; }
   #savemenu button { font:inherit; font-size:16.5px; text-align:left; background:none; border:0; border-radius:4px; padding:6px 10px; cursor:pointer; color:var(--text); }
@@ -140,17 +142,22 @@
 
   /* collapsible panels (user, 2026-12-07): collapsed, a panel is just its small icon; collapsed ones share a row */
   #cpanels { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-start; }
-  .cpanel { flex:1 1 100%; position:relative; min-width:0; box-sizing:border-box; padding-top:44px; }
-  .cpanel .ptog { position:absolute; top:5px; left:6px; width:34px; height:34px; padding:4px; border:0; background:none; border-radius:5px;
+  .cpanel { flex:1 1 100%; position:relative; min-width:0; box-sizing:border-box; padding-top:54px; }
+  .cpanel .ptog { position:absolute; top:5px; left:6px; width:44px; height:44px; padding:3px; border:0; background:none; border-radius:5px;
                   color:var(--text-muted); cursor:pointer; display:grid; }
   .cpanel .ptog:hover { color:var(--accent); background:#eef2ff; }
   .cpanel .ptog svg { width:100%; height:100%; display:block; }
   .cpanel.collapsed { flex:0 0 auto; padding:0; border:0; background:none; box-shadow:none; }
   .cpanel.collapsed .pbody { display:none; }
   /* collapsed: the standard 51px icon button (ui-guidelines, Icon button size), glyph scaled with it */
-  .cpanel.collapsed .ptog { position:static; width:51px; height:51px; padding:10px; border:1px solid var(--border-strong); border-radius:6px; background:var(--surface); }
+  /* collapsed panel icons: three to a row (3 x 2), big, the art filling the button (user, 2026-12-07) */
+  .cpanel.collapsed { flex:0 0 calc((100% - 2 * 22px) / 3 * .8); }   /* .8 as big, more space between (user, 2026-12-07) */
+  .cpanel.collapsed .ptog { position:static; width:100%; height:auto; aspect-ratio:1; padding:3%; border:1px solid var(--border-strong); border-radius:10px; background:var(--surface); box-sizing:border-box; }
+  .cpanel.collapsed .ptog svg { transform:scale(1.3); }   /* art fills the button (user, 2026-12-07) */
   .cpanel.collapsed .ptog:hover { background:var(--bg); }
-  #cpanels { gap:5px; }
+  #cpanels { column-gap:22px; row-gap:0; justify-content:center; }
+  #cpanels > .cpanel { margin-bottom:14px; }   /* row spacing as margins, so a zero-height row break adds none */
+  #cpanels .rowbreak { flex:0 0 100%; height:0; }   /* rows centred: 3 over a staggered 2 (user, 2026-12-07) */
   #toast { position:fixed; top:14px; right:14px; z-index:60; background:rgba(22,24,29,.88); color:#fff; font-size:13px; padding:7px 11px;
            border-radius:6px; pointer-events:none; opacity:0; transition:opacity .2s; }
   #toast.show { opacity:1; }
@@ -175,8 +182,8 @@
   .sndhead { display:flex; align-items:center; gap:10px; padding:4px 4px 0; }
   .sndhead .lbl { font-weight:600; font-size:18px; flex:1; }
   /* mic button on the sound panel, top right (user, 2026-12-07) */
-  #mic { position:absolute; top:5px; right:6px; width:var(--sw); height:var(--sw); padding:6px; box-sizing:border-box; }
-  #soundpanel:not(.collapsed) { padding-top:50px; }
+  #mic { position:absolute; top:5px; right:6px; width:var(--sw); height:var(--sw); padding:12px; box-sizing:border-box; border-radius:8px; }
+  #soundpanel:not(.collapsed) { padding-top:calc(var(--sw) + 14px); }
   #mic .slash { display:block; } #mic.on .slash { display:none; }
   #meter { display:block; width:100%; height:28px; margin:0 0 2px; background:#fff; border-radius:4px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); opacity:.45; }
   #soundpanel.live #meter { opacity:1; }
@@ -186,7 +193,7 @@
   #fx button.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); color:var(--accent); background:#eef2ff; }
   body.embed #apptitle { display:none; }
   /* top of the panel: 4DLO, the tag line and the mic on one line; the save row spread to the plates' width below it */
-  #titlerow { display:flex; align-items:center; gap:12px; padding:0 2px; }
+  #titlerow { display:flex; align-items:center; gap:12px; padding:0 2px; margin-bottom:16px; }   /* more space before the buttons (user, 2026-12-07) */
   #titlerow em { flex:1; min-width:0; text-align:left; font-size:16.5px; line-height:1.25; color:var(--text-muted); }
 </style>
 </head>
@@ -239,14 +246,14 @@
 </div>
 <div id="toast"></div>
 <div id="tip"></div>
-<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071745" } }</script>
-<script type="module" src="js/main.js?v=202612071745"></script>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071758" } }</script>
+<script type="module" src="js/main.js?v=202612071815"></script>
 <script>
   // site badges (not when embedded in a WordPress page, ?embed): the gallery button, and where the under-construction
   // sign was, a link to the archived original 4DLO viewer (user, 2026-12-07)
   if (!new URLSearchParams(location.search).has('embed')) for (const [src, data] of [
     ['https://chaimgoodmanstrauss.com/gallery-button.js', {}],
-    ['https://chaimgoodmanstrauss.com/old-version.js?v=3', { href: 'https://chaimgoodmanstrauss.com/4dlo-archive/', label: 'Original 4DLO viewer (archived)', pos: 'bottom-left' }]]) {
+    ['https://chaimgoodmanstrauss.com/old-version.js?v=6', { href: 'https://chaimgoodmanstrauss.com/4dlo-archive/', label: 'Original 4DLO viewer (archived)', pos: 'bottom-left' }]]) {
     const sc = document.createElement('script'); sc.src = src; sc.defer = true; Object.assign(sc.dataset, data); document.body.appendChild(sc);
   }
 </script>

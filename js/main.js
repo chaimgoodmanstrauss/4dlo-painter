@@ -4,12 +4,12 @@
 // projected from -1 (1 -> origin, i, j, k -> unit axes), as in the old hdloviewer.
 
 import * as THREE from 'three';
-import { OrbitControls } from '../lib/OrbitControls.js?v=202612071745';
-import GUI from '../lib/lil-gui.esm.min.js?v=202612071745';
-import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612071745';
-import OLD_GROUPS from './oldgroups.js?v=202612071745';
-import CATALOG from './catalog.js?v=202612071745';
-import { createSound, EFFECTS } from './sound.js?v=202612071745';
+import { OrbitControls } from '../lib/OrbitControls.js?v=202612071758';
+import GUI from '../lib/lil-gui.esm.min.js?v=202612071758';
+import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612071758';
+import OLD_GROUPS from './oldgroups.js?v=202612071758';
+import CATALOG from './catalog.js?v=202612071758';
+import { createSound, EFFECTS } from './sound.js?v=202612071758';
 
 // sound to light (js/sound.js); its panel is wired up just before 'go'
 const soundRGB = [0, 0, 0];
@@ -249,6 +249,7 @@ function effectInfo(paint) {
   fxCache = { paint, group: grp, F };
   return F;
 }
+const lutMix = [0, 0, 0];
 function colorTubes(paint) {
   shown = paint;
   let relayout = false;
@@ -265,7 +266,11 @@ function colorTubes(paint) {
       if (pt.m) t = 1 - Math.abs(2 * t - 1);                 // reflected in the edge's midpoint (start -> end -> start): see swapsEnds
       let u = t * (pt.c ?? 1) + (pt.s ?? 0) - phase;
       if (u < 0 || u > 1) u -= Math.floor(u);                // wraps round, as the controller's palettes do
-      let c = lut[Math.round(u * LUTN)];
+      // blend the two nearest LUT entries: rounding made the rolling colours step ~16 times a second at the
+      // default speed, which read as lag (user, 2026-12-07: "this is laggy")
+      const x = u * LUTN, i0 = Math.min(LUTN - 1, Math.floor(x)), w = x - i0, a = lut[i0], b = lut[i0 + 1];
+      lutMix[0] = a[0] + (b[0] - a[0]) * w; lutMix[1] = a[1] + (b[1] - a[1]) * w; lutMix[2] = a[2] + (b[2] - a[2]) * w;
+      let c = lutMix;
       if (fx) c = sound.color(e, t, c, fx, phase, soundRGB);  // sound to light (js/sound.js)
       const c0 = c[0], c1 = c[1], c2 = c[2];
       for (let i = 0, k = j * 3; i < IN; i++, k += JN * 3) { col[k] = c0; col[k + 1] = c1; col[k + 2] = c2; }
@@ -580,7 +585,8 @@ function flingVel(samples) {
 }
 const bounce = (x, v) => x < 0 ? [-x, Math.abs(v)] : x > 1 ? [2 - x, -Math.abs(v)] : [x, v];
 // colour drifts: a stop keeps moving in hue / saturation (the square) or brightness (the slider)
-const drifts = new Map();             // stop -> {g, vh, vs, vv}
+const drifts = new Map();             // stop -> {g, vh, vs, vv}, oldest first
+const MAX_DRIFTS = 2;
 function pickerDrag(el, set, kind) {
   el.addEventListener('pointerdown', ev => {
     const r = el.getBoundingClientRect(), s0 = sel, samples = [];
@@ -596,7 +602,9 @@ function pickerDrag(el, set, kind) {
       if (Math.hypot(vx, vy) < .02) return;
       const dd = drifts.get(s0) || { g: cur, vh: 0, vs: 0, vv: 0 };
       if (kind === 'sq') { dd.vh = vx; dd.vs = -vy; } else dd.vv = -vy;
-      drifts.set(s0, dd);
+      // at most MAX_DRIFTS stops drift at once, across all gradients (user, 2026-12-07): a new fling stops the oldest
+      drifts.delete(s0); drifts.set(s0, dd);
+      while (drifts.size > MAX_DRIFTS) drifts.delete(drifts.keys().next().value);
     };
     go(ev);
     addEventListener('pointermove', go); addEventListener('pointerup', up);
@@ -698,7 +706,7 @@ function renderGeneral() {
 }
 function openGeneral() {
   const gp = document.querySelector('.cpanel[data-key=group]');   // the list lives on the group panel: open it
-  if (gp && gp.classList.contains('collapsed')) { setCollapsed(gp, false); saveSoon(); }
+  if (gp && gp.classList.contains('collapsed')) { setCollapsed(gp, false); arrangeIcons(); saveSoon(); }
   renderGeneral(); genPanel.hidden = false;
   requestAnimationFrame(() => genPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
@@ -916,16 +924,33 @@ function item(img, tip, onPick, onX) {
   return b;
 }
 const showPanel = () => { presets.hidden = !presets.children.length; };
-function addPainting(st, thumb, save = true) {
-  const rec = { thumb, state: st };
-  presets.appendChild(item(thumb, 'Saved painting' + (st.saved ? ', ' + new Date(st.saved).toLocaleString() : ''),
+function addPainting(st, thumb, save = true, name = null) {
+  const rec = { thumb, state: st }; if (name) rec.name = name;
+  presets.appendChild(item(thumb, name || 'Saved painting' + (st.saved ? ', ' + new Date(st.saved).toLocaleString() : ''),
     () => { applyState(rec.state); record(); },
     () => { store.items = store.items.filter(x => x !== rec); saveStore(); showPanel(); }));
   if (save) { store.items.push(rec); saveStore(); }
   showPanel();
 }
+// Stocked once with three presets (user, 2026-12-07: "stock it with three good ones: 24-cell, couple from the group
+// menu"): each group's own preset coloring, made at startup; they can be removed like any other.
+const STOCK = [['twentyfourcell', '24-cell'], ['compound of three hypercubes', 'Compound of three hypercubes'], ['rightW', 'rightW']];
+// Bumping STOCK_V puts back any stocked preset that's missing (once per bump), e.g. to restore deleted ones.
+const STOCK_V = 2;
+function stockPresets() {
+  const keep = { paint: PAINT, group: P.group, lastMenu, genPick }, out = [], have = new Set(store.items.map(r => r.name));
+  for (const [g, name] of STOCK) {
+    const gi = GROUPS.findIndex(x => x.name === g); if (gi < 0 || have.has(name)) continue;
+    P.group = lastMenu = gi; genPick = null; groupPreset();
+    const st = collectState(); delete st.saved;
+    out.push({ thumb: snapshot(PAINT), state: st, name });
+  }
+  PAINT = keep.paint; P.group = keep.group; lastMenu = keep.lastMenu; genPick = keep.genPick; showPreview();
+  return out;
+}
 function buildPanel() {
-  store.items.forEach(rec => addPainting(rec.state, rec.thumb, false));
+  if ((store.stocked || 0) < STOCK_V) { store.items.unshift(...stockPresets()); store.stocked = STOCK_V; saveStore(); }
+  store.items.forEach(rec => addPainting(rec.state, rec.thumb, false, rec.name));
   showPanel();
 }
 
@@ -1151,14 +1176,35 @@ ppBtn.onclick = e => { setFrozen(!frozen); e.currentTarget.blur(); };
 // ---------------- collapsible panels (user, 2026-12-07): all but the group menu and save / load; collapsed, each is
 // just its small icon, and collapsed ones line up in a row ----------------
 const cpanels = [...document.querySelectorAll('.cpanel')];
+let openOrder = [];                  // keys of the open panels, most recently opened first
 function setCollapsed(p, on) {
+  const k = p.dataset.key;
+  if (!on && (p.classList.contains('collapsed') || !openOrder.includes(k))) openOrder = [k, ...openOrder.filter(x => x !== k)];
+  if (on) openOrder = openOrder.filter(x => x !== k);
   p.classList.toggle('collapsed', on);
   const b = p.querySelector('.ptog'), name = p.dataset.name;
   b.setAttribute('aria-expanded', !on);
-  b.dataset.tip = on ? 'Show ' + name : 'Hide ' + name; b.setAttribute('aria-label', b.dataset.tip);
+  b.dataset.tip = on ? name[0].toUpperCase() + name.slice(1) : 'Hide ' + name; b.setAttribute('aria-label', b.dataset.tip);
+}
+// Layout (user, 2026-12-07): the closed panels' icons always sit above the open panels, in balanced rows (a run of
+// 4 goes 2 + 2, 5 goes 3 + 2); the open panels follow, the most recently opened at the top. Flex `order` plus a
+// zero-height row break.
+function arrangeIcons() {
+  const box = document.getElementById('cpanels');
+  box.querySelectorAll('.rowbreak').forEach(x => x.remove());
+  const shut = cpanels.filter(p => p.classList.contains('collapsed'));
+  const open = cpanels.filter(p => !p.classList.contains('collapsed'))
+    .sort((a, b) => (openOrder.indexOf(a.dataset.key) + 99) % 99 - (openOrder.indexOf(b.dataset.key) + 99) % 99);
+  let n = 0;
+  shut.forEach((p, i) => {
+    if (shut.length === 4 && i === 2) { const br = document.createElement('div'); br.className = 'rowbreak'; br.style.order = n++; box.appendChild(br); }
+    p.style.order = n++;
+  });
+  open.forEach(p => { p.style.order = n++; });
 }
 cpanels.forEach(p => { setCollapsed(p, true);   // default: all closed (user, 2026-12-07)
-  p.querySelector('.ptog').onclick = e => { setCollapsed(p, !p.classList.contains('collapsed')); e.currentTarget.blur(); saveSoon(); }; });
+  p.querySelector('.ptog').onclick = e => { setCollapsed(p, !p.classList.contains('collapsed')); arrangeIcons(); e.currentTarget.blur(); saveSoon(); }; });
+arrangeIcons();
 
 // ---------------- persistence (user, 2026-12-07): the painting, gradients, group, rotation, view, panels and sound
 // settings survive a reload (localStorage); same JSON as the copied state, plus the UI bits ----------------
@@ -1168,15 +1214,21 @@ collectState = () => ({ ...baseCollect(), ui: {
   collapsed: cpanels.filter(p => p.classList.contains('collapsed')).map(p => p.dataset.key),
   effect: sound.S.effect, clear: clearBrush, panelsV: 2,
   padVel: padVel.map(r4), orbitVel: orbitVel.map(r4),
+  // each gradient stop keeps its own colour drift, across reloads too: [gradient, stop index (sorted), dHue, dSat, dBright]
+  openOrder,
+  drifts: [...drifts].map(([st, d]) => [d.g, [...GR[d.g].stops].sort((a, b) => a.p - b.p).indexOf(st), r4(d.vh), r4(d.vs), r4(d.vv)]).filter(x => x[1] >= 0),
 } });
 const baseApply = applyState;
 applyState = o => {
   baseApply(o);
   const u = o.ui; if (!u) return;
   if (u.collapsed && u.panelsV >= 2) cpanels.forEach(p => setCollapsed(p, u.collapsed.includes(p.dataset.key)));
+  if (Array.isArray(u.openOrder)) openOrder = u.openOrder.filter(k => cpanels.some(p => p.dataset.key === k && !p.classList.contains('collapsed')));
+  arrangeIcons();
   if (u.effect) { sound.setEffect(u.effect); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === sound.S.effect)); }
   if (u.clear) { clearBrush = true; renderPalette(); }
   if (u.padVel) padVel = u.padVel.slice(); if (u.orbitVel) orbitVel = u.orbitVel.slice();
+  if (u.drifts) { drifts.clear(); u.drifts.slice(-MAX_DRIFTS).forEach(([g, i, vh, vs, vv]) => { const st = GR[g] && [...GR[g].stops].sort((a, b) => a.p - b.p)[i]; if (st) drifts.set(st, { g, vh, vs, vv }); }); }
   showQBox();
 };
 window.fourDLO = { collectState, applyState, copyState, GROUPS };
