@@ -249,7 +249,7 @@
   // sign was, a link to the archived original 4DLO viewer (user, 2026-12-07)
   if (!new URLSearchParams(location.search).has('embed')) for (const [src, data] of [
     ['https://chaimgoodmanstrauss.com/gallery-button.js', {}],
-    ['https://chaimgoodmanstrauss.com/old-version.js?v=6', { href: 'https://chaimgoodmanstrauss.com/4dlo-archive/', label: 'Original 4DLO viewer (archived)', pos: 'bottom-left' }]]) {
+    ['https://chaimgoodmanstrauss.com/old-version.js?v=7', { href: 'https://chaimgoodmanstrauss.com/4dlo-archive/', label: 'Original 4DLO viewer (archived)', pos: 'bottom-left' }]]) {
     const sc = document.createElement('script'); sc.src = src; sc.defer = true; Object.assign(sc.dataset, data); document.body.appendChild(sc);
   }
 </script>
