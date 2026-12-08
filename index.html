@@ -11,6 +11,9 @@
 <link rel="icon" type="image/png" href="icons/favicon-64.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<!-- the UI kit (colour picker, hover tips) -->
+<link rel="stylesheet" href="https://chaimgoodmanstrauss.com/cgs-ui.css?v=2026120724">
+<script src="https://chaimgoodmanstrauss.com/cgs-ui.js?v=2026120724"></script>
 <style>
   /* panel styling follows Square Squash (claris-recursion/index.html) */
   :root { --surface:#fff; --bg:#f7f7f8; --border:#e5e7eb; --border-strong:#d1d5db; --text-muted:#6b7280; --text:#16181d; --accent:#4f46e5; }
@@ -44,10 +47,6 @@
                transform:translate(-50%,-50%); box-shadow:0 0 0 1px rgba(0,0,0,.45), 0 2px 4px rgba(0,0,0,.35); cursor:grab; touch-action:none; }
   #bar .stop.on { width:24px; height:24px; box-shadow:0 0 0 2px var(--accent), 0 2px 4px rgba(0,0,0,.35); z-index:2; }
   #bar .stop.gone { opacity:.25; }
-  #picker { display:flex; gap:8px; margin-top:10px; }
-  #sq, #sl, #op { display:block; border-radius:3px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); touch-action:none; cursor:crosshair; }
-  #sq { flex:1; min-width:0; height:150px; }
-  #sl, #op { width:26px; height:150px; }
 
   /* group / saved-painting buttons: Square Squash's icon buttons, 4 to a row */
   .icons { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
@@ -99,11 +98,6 @@
   #rollpad span { position:absolute; font:16.5px/1 ui-monospace, Menlo, monospace; color:var(--text-muted); pointer-events:none; letter-spacing:.04em; }
   #rollpad span .neg { position:static; text-decoration:overline; font:inherit; }
   #rollpad .tl { top:5px; left:6px; } #rollpad .tr { top:5px; right:6px; } #rollpad .bl { bottom:5px; left:6px; } #rollpad .br { bottom:5px; right:6px; }
-  #tip { position:fixed; z-index:50; pointer-events:none; background:rgba(255,255,255,.96); border:1px solid #d1d5db; border-radius:5px;
-         color:#6b7280; font-size:18px; padding:5px 9px; line-height:1.35; max-width:250px; box-shadow:0 2px 8px rgba(0,0,0,.08);
-         opacity:0; transition:opacity .12s; }
-  #tip.show { opacity:1; }
-  @media (pointer: coarse) { #tip { display:none; } }
 
   /* lil-gui, restyled to sit on a plate */
   #gui .lil-gui { --background-color:transparent; --widget-color:#fff; --hover-color:#f3f4f6; --focus-color:#fff; --number-color:var(--accent);
@@ -233,7 +227,7 @@
     <div id="pal" aria-label="Gradient"></div>
     <div id="editor">
     <div id="bar" aria-label="Gradient stops"></div>
-    <div id="picker"><canvas id="sq" width="256" height="256" aria-label="Hue and saturation"></canvas><canvas id="sl" width="26" height="256" aria-label="Brightness"></canvas><canvas id="op" width="26" height="256" aria-label="Opacity"></canvas></div>
+    <div id="picker"></div>
     </div>
   </div></section>
   <section class="plate cpanel" id="soundpanel" data-key="sound" data-name="sound to light"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h0"/></svg></button><div class="pbody">
@@ -244,9 +238,8 @@
   </div>
 </div>
 <div id="toast"></div>
-<div id="tip"></div>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071758" } }</script>
-<script type="module" src="js/main.js?v=202612072300"></script>
+<script type="module" src="js/main.js?v=202612072340"></script>
 <script>
   // site badges (not when embedded in a WordPress page, ?embed): the gallery button, and where the under-construction
   // sign was, a link to the archived original 4DLO viewer (user, 2026-12-07)

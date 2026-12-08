@@ -486,8 +486,6 @@ addEventListener('keyup', ev => { if ((ev.key === 'Shift' || ev.key === 'Alt') &
 
 // ---------------- palette + gradient editor ----------------
 const pal = document.getElementById('pal'), bar = document.getElementById('bar');
-const sq = document.getElementById('sq'), sl = document.getElementById('sl'), op = document.getElementById('op');
-const sqx = sq.getContext('2d'), slx = sl.getContext('2d'), opx = op.getContext('2d');
 GR.forEach((_, g) => {
   const d = document.createElement('div');
   d.addEventListener('click', () => { handPicked = true; clearBrush = false; selectGradient(g); });
@@ -570,38 +568,11 @@ bar.addEventListener('pointerdown', ev => {         // click the bar: new stop t
   dragStop(st, ev);
 });
 
-// color picker (after gradient_designer.html's HSB mode: hue across, saturation up, brightness on the slider)
-// Drawn with canvas gradients (three fills), not pixel by pixel: it redraws every frame while a colour drifts.
-const hueGrad = sqx.createLinearGradient(0, 0, 256, 0);
-for (let k = 0; k <= 6; k++) hueGrad.addColorStop(k / 6, toHex(hsv2rgb(k / 6 % 1, 1, 1)));
-const satGrad = sqx.createLinearGradient(0, 0, 0, 255);
-satGrad.addColorStop(0, 'rgba(255,255,255,0)'); satGrad.addColorStop(1, '#fff');
-function renderPicker() {
-  const { h, s, v } = sel;
-  sqx.globalAlpha = 1;
-  sqx.fillStyle = hueGrad; sqx.fillRect(0, 0, 256, 256);
-  sqx.fillStyle = satGrad; sqx.fillRect(0, 0, 256, 256);
-  sqx.fillStyle = '#000'; sqx.globalAlpha = 1 - v; sqx.fillRect(0, 0, 256, 256); sqx.globalAlpha = 1;
-  const lg = slx.createLinearGradient(0, 0, 0, 255);
-  lg.addColorStop(0, toHex(hsv2rgb(h, s, 1))); lg.addColorStop(1, '#000');
-  slx.fillStyle = lg; slx.fillRect(0, 0, 26, 256);
-  const ring = (ctx, x, y, r) => {
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
-    ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
-  };
-  ring(sqx, h * 256, (1 - s) * 255, 7);
-  const yy = (1 - v) * 255;
-  slx.fillStyle = 'rgba(0,0,0,.55)'; slx.fillRect(0, yy - 2.5, 26, 5);
-  slx.fillStyle = '#fff'; slx.fillRect(0, yy - 1, 26, 2);
-  // opacity strip, beside brightness (user, 2026-12-07): the colour solid at the top, clear at the bottom, over a checkerboard
-  for (let y = 0; y < 256; y += 13) for (let x = 0; x < 26; x += 13) { opx.fillStyle = ((x + y) / 13) % 2 ? '#c8c8c8' : '#fff'; opx.fillRect(x, y, 13, 13); }
-  const c = hsv2rgb(h, s, v).map(x => Math.round(x * 255)), og = opx.createLinearGradient(0, 0, 0, 255);
-  og.addColorStop(0, `rgb(${c})`); og.addColorStop(1, `rgba(${c},0)`);
-  opx.fillStyle = og; opx.fillRect(0, 0, 26, 256);
-  const ya = (1 - (sel.a ?? 1)) * 255;
-  opx.fillStyle = 'rgba(0,0,0,.55)'; opx.fillRect(0, ya - 2.5, 26, 5);
-  opx.fillStyle = '#fff'; opx.fillRect(0, ya - 1, 26, 2);
-}
+// color picker (after gradient_designer.html's HSB mode: hue across, saturation up, brightness and opacity strips):
+// the kit's cgsUI.colorPicker, which was taken from this app (user, 2026-12-07: "Make this part of color picker panel
+// standard ui"). It edits the selected stop in place; its flings are handed back here (onFling) so they drift as stops' drifts.
+let cp = null;
+function renderPicker() { if (cp) cp.set(sel); }
 // ---------------- momentum (user, 2026-12-07): the 4D pad, the view and the colour pickers keep moving after a
 // fling, with no decay, at a capped speed; Space freezes / unfreezes every animation ----------------
 const MAX_PAD = .3, MAX_COL = .3, MAX_ORBIT = .7;     // top speeds: pad and colours in fractions / s, view in rad / s
@@ -620,32 +591,26 @@ const bounce = (x, v) => x < 0 ? [-x, Math.abs(v)] : x > 1 ? [2 - x, -Math.abs(v
 // colour drifts: a stop keeps moving in hue / saturation (the square) or brightness (the slider)
 const drifts = new Map();             // stop -> {g, vh, vs, vv, va}, oldest first (va: opacity)
 const MAX_DRIFTS = 2;
-function pickerDrag(el, set, kind) {
-  el.addEventListener('pointerdown', ev => {
-    const r = el.getBoundingClientRect(), s0 = sel, samples = [];
-    const d = drifts.get(s0); if (d) { if (kind === 'sq') d.vh = d.vs = 0; else if (kind === 'op') d.va = 0; else d.vv = 0; if (!d.vh && !d.vs && !d.vv && !d.va) drifts.delete(s0); }
-    const go = e => {
-      const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-      samples.push([performance.now(), x, y]); if (samples.length > 30) samples.shift();
-      set(x, y); renderPicker(); gradientEdited();
-    };
-    const up = () => {
-      removeEventListener('pointermove', go); removeEventListener('pointerup', up);
-      let [vx, vy] = flingVel(samples); [vx, vy] = cap(vx, vy, MAX_COL);
-      if (Math.hypot(vx, vy) < .02) return;
-      const dd = drifts.get(s0) || { g: cur, vh: 0, vs: 0, vv: 0, va: 0 };
-      if (kind === 'sq') { dd.vh = vx; dd.vs = -vy; } else if (kind === 'op') dd.va = -vy; else dd.vv = -vy;
-      // at most MAX_DRIFTS stops drift at once, across all gradients (user, 2026-12-07): a new fling stops the oldest
-      drifts.delete(s0); drifts.set(s0, dd);
-      while (drifts.size > MAX_DRIFTS) drifts.delete(drifts.keys().next().value);
-    };
-    go(ev);
-    addEventListener('pointermove', go); addEventListener('pointerup', up);
-  });
-}
-pickerDrag(sq, (x, y) => { sel.h = Math.min(x, .999); sel.s = 1 - y; }, 'sq');
-pickerDrag(sl, (x, y) => { sel.v = 1 - y; }, 'sl');
-pickerDrag(op, (x, y) => { sel.a = 1 - y; }, 'op');
+// flings on the picker (cgsUI.momentum inside the kit: speed over the last 400 ms, no minimum speed, so very slow flings
+// drift too; user 2026-12-07: "no friction and slow flings"). A drift keeps its speed until that control is pressed again.
+const PART = { sq: ['vh', 'vs'], tone: ['vv'], alpha: ['va'] };
+cp = cgsUI.colorPicker({
+  el: document.getElementById('picker'), color: sel, maxSpeed: MAX_COL,
+  onInput: () => gradientEdited(),
+  onGrab(part) {
+    const d = drifts.get(sel); if (!d) return;
+    PART[part].forEach(k => { d[k] = 0; });
+    if (!d.vh && !d.vs && !d.vv && !d.va) drifts.delete(sel);
+  },
+  onFling(part, v) {
+    const s0 = sel, dd = drifts.get(s0) || { g: cur, vh: 0, vs: 0, vv: 0, va: 0 };
+    Object.assign(dd, v);
+    // at most MAX_DRIFTS stops drift at once, across all gradients (user, 2026-12-07): a new fling stops the oldest
+    drifts.delete(s0); drifts.set(s0, dd);
+    while (drifts.size > MAX_DRIFTS) drifts.delete(drifts.keys().next().value);
+    return false;                                    // the drift runs here (stepDrifts), not in the kit
+  },
+});
 function stepDrifts(dt) {
   if (!drifts.size) return;
   const touched = new Set();
@@ -1129,26 +1094,7 @@ addEventListener('keydown', e => {
   e.preventDefault(); stepHistory(e.shiftKey ? 1 : -1);
 });
 
-// ---------------- hover tips (ui-guidelines: one custom box, 2 s delay, near the pointer, mouse only) ----------------
-const tip = document.getElementById('tip'); let tipT = null, tipText = null, tipQuiet = null, lastTouch = 0;
-addEventListener('touchstart', () => { lastTouch = Date.now(); tipHide(); }, { passive: true, capture: true });
-function tipHide() { clearTimeout(tipT); tipT = null; tip.classList.remove('show'); }
-addEventListener('pointermove', e => {
-  if (e.pointerType !== 'mouse' || Date.now() - lastTouch < 1500 || e.buttons) { if (e.buttons) tipHide(); return; }
-  const el = e.target.closest?.('[data-tip]'), t = el ? el.dataset.tip : null;
-  if (t !== tipQuiet) tipQuiet = null;
-  if (t === tipText && (tipT || tip.classList.contains('show'))) return;
-  tipHide(); tipText = t;
-  if (!t || t === tipQuiet) return;
-  tipT = setTimeout(() => {
-    tip.textContent = t; tip.classList.add('show');
-    const w = tip.offsetWidth, h = tip.offsetHeight;
-    tip.style.left = Math.min(innerWidth - w - 6, e.clientX + 12) + 'px';
-    tip.style.top = (e.clientY + 16 + h > innerHeight ? e.clientY - h - 8 : e.clientY + 16) + 'px';
-  }, 2000);
-});
-addEventListener('pointerdown', () => { tipQuiet = tipText; tipHide(); }, true);
-document.addEventListener('mouseleave', tipHide);
+// hover tips: the kit's (cgs-ui.js, data-tip; 2 s delay, mouse only)
 
 // ---------------- sound to light (js/sound.js; mic permission is asked on the first click of the mic button) ----------------
 const micBtn = document.getElementById('mic'), fxRow = document.getElementById('fx');   // sensitivity slider removed (user, 2026-12-07); sens stays .5
