@@ -9,10 +9,10 @@ import GUI from '../lib/lil-gui.esm.min.js?v=202612071758';
 import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612071758';
 import OLD_GROUPS from './oldgroups.js?v=202612071758';
 import CATALOG from './catalog.js?v=202612071758';
-import { createSound, EFFECTS } from './sound.js?v=202612071758';
+import { createSound, EFFECTS } from './sound.js?v=202612072300';
 
 // sound to light (js/sound.js); its panel is wired up just before 'go'
-const soundRGB = [0, 0, 0];
+const soundRGB = [0, 0, 0, 1];          // sound.color writes colour + alpha
 const sound = createSound({ toast, onChange: () => {
   micBtn.classList.toggle('on', sound.active); micBtn.setAttribute('aria-pressed', sound.active);
   document.getElementById('soundpanel').classList.toggle('live', sound.active);
@@ -23,8 +23,13 @@ const APP = '4dlo-painter';
 // The group menu (user, 2026-12-07): groups of the original 4DLO code under its own names (the old display models'
 // symmetry groups, and the groups the old code generated), with " ^o" for a conjugate by o that acts differently,
 // cut down to one per edge action up to congruence. Generated into oldgroups.js by notes/make-oldgroups.mjs.
-const GROUPS = OLD_GROUPS.map(g => ({ name: g.name, order: g.order, elements: closure(g.gens), blank: new Set(g.blank || []) }));
-const DEFAULT_GROUP = Math.max(0, GROUPS.findIndex(g => g.name === 'all cycles'));
+// Menu trimmed (user, 2026-12-07): everything from the top down to 'cycles' removed, except 'all cycles', which is
+// renamed 'cycles'. The removed groups are still in oldgroups.js (and the general list has their actions).
+const MENU_DROP = new Set(['gray codes (single edges)', 'octahedron', 'octahedron ^o', 'rot4', 'rightW', 'cycles']);
+const MENU_RENAME = { 'all cycles': 'cycles' };
+const GROUPS = OLD_GROUPS.filter(g => !MENU_DROP.has(g.name))
+  .map(g => ({ name: MENU_RENAME[g.name] || g.name, order: g.order, elements: closure(g.gens), blank: new Set(g.blank || []) }));
+const DEFAULT_GROUP = Math.max(0, GROUPS.findIndex(g => g.name === 'cycles'));
 
 // ---------------- gradients ----------------
 const hex = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
@@ -49,29 +54,33 @@ function hsv2rgb(h, s, v) {         // all in [0,1] -> [0,1]^3
   return [f(5), f(3), f(1)];
 }
 const toHex = c => '#' + c.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
-const mkStop = (p, h) => { const [hh, s, v] = rgb2hsv(hex(h)); return { p, h: hh, s, v }; };
-let GR = DEFAULT_GRADIENTS.map(st => ({ stops: st.map(([p, h]) => mkStop(p, h)) }));
-const LUTN = 64;
-let LUT = [];                        // per gradient: LUTN+1 linear-light RGB triples
+// a stop: place p, colour h s v, opacity a (the opacity strip beside brightness, user 2026-12-07; 1 = solid)
+const mkStop = (p, h, a = 1) => { const [hh, s, v] = rgb2hsv(hex(h)); return { p, h: hh, s, v, a }; };
+let GR = DEFAULT_GRADIENTS.map(st => ({ stops: st.map(([p, h, a]) => mkStop(p, h, a)) }));
+const LUTN = 512;                     // gradient precompute steps (was 64; smoother, user 2026-12-07)
+let LUT = [];                        // per gradient: LUTN+1 entries [r, g, b, a], linear-light RGB and opacity
 const srgb2lin = x => x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4);
-function sampleSRGB(gr, t) {        // gradient color at t in [0,1], sRGB [0,1]^3
+const stopRGBA = s => [...hsv2rgb(s.h, s.s, s.v), s.a ?? 1];
+function sampleSRGB(gr, t) {        // gradient color at t in [0,1]: sRGB [0,1]^3 and opacity
   const st = [...gr.stops].sort((a, b) => a.p - b.p);
-  if (t <= st[0].p) return hsv2rgb(st[0].h, st[0].s, st[0].v);
+  if (t <= st[0].p) return stopRGBA(st[0]);
   for (let i = 0; i < st.length - 1; i++) if (t <= st[i + 1].p) {
-    const a = hsv2rgb(st[i].h, st[i].s, st[i].v), b = hsv2rgb(st[i + 1].h, st[i + 1].s, st[i + 1].v);
+    const a = stopRGBA(st[i]), b = stopRGBA(st[i + 1]);
     const u = (t - st[i].p) / Math.max(1e-9, st[i + 1].p - st[i].p);
     return a.map((x, k) => x + (b[k] - x) * u);
   }
-  const z = st[st.length - 1];
-  return hsv2rgb(z.h, z.s, z.v);
+  return stopRGBA(st[st.length - 1]);
 }
 function rebuildLUT(g) {
   LUT[g] = [];
-  for (let i = 0; i <= LUTN; i++) LUT[g].push(sampleSRGB(GR[g], i / LUTN).map(srgb2lin));
+  for (let i = 0; i <= LUTN; i++) { const c = sampleSRGB(GR[g], i / LUTN); LUT[g].push([srgb2lin(c[0]), srgb2lin(c[1]), srgb2lin(c[2]), c[3]]); }
 }
 GR.forEach((_, g) => rebuildLUT(g));
+// over a checkerboard, so a stop's opacity shows
+const CHECKER = 'repeating-conic-gradient(#c8c8c8 0 25%, #fff 0 50%) 0 0 / 12px 12px';
+const rgbaCss = s => { const c = hsv2rgb(s.h, s.s, s.v).map(x => Math.round(x * 255)); return `rgba(${c[0]},${c[1]},${c[2]},${+(s.a ?? 1).toFixed(3)})`; };
 const cssGradient = gr => 'linear-gradient(to right,' +
-  [...gr.stops].sort((a, b) => a.p - b.p).map(s => `${toHex(hsv2rgb(s.h, s.s, s.v))} ${(s.p * 100).toFixed(1)}%`).join(',') + ')';
+  [...gr.stops].sort((a, b) => a.p - b.p).map(s => `${rgbaCss(s)} ${(s.p * 100).toFixed(1)}%`).join(',') + '), ' + CHECKER;
 
 // ---------------- state ----------------
 const P = {
@@ -119,13 +128,23 @@ for (let i = 0; i < IN - 1; i++) for (let j = 0; j < JN - 1; j++) {
   const a = i * JN + j, b = a + 1, c = a + JN, d = c + 1;
   index.push(a, b, d, d, c, a);
 }
-const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+// Colours live in one small texture, a row of JN texels per edge (user, 2026-12-07: lag), instead of a per-vertex
+// colour buffer per tube: every frame the roll uploads 96 x 50 colours in one call, not 96 buffers of 10 identical
+// rings each. Half floats, linear values (LUT is linear), sampled along the tube with linear filtering.
+const colTexData = new Uint16Array(JN * 96 * 4);
+const colTex = new THREE.DataTexture(colTexData, JN, 96, THREE.RGBAFormat, THREE.HalfFloatType);
+colTex.magFilter = colTex.minFilter = THREE.LinearFilter; colTex.generateMipmaps = false;
+const toHalf = THREE.DataUtils.toHalfFloat;
+// transparent: the sound effects fade edges to the blank look (35% opaque); tubes are drawn far to near (depthSort)
+const paintMat = new THREE.MeshLambertMaterial({ map: colTex, side: THREE.DoubleSide, transparent: true });
 const blankMat = new THREE.MeshLambertMaterial({ color: 0xcccccc, transparent: true, opacity: .35, depthWrite: false, side: THREE.DoubleSide });
 const tubes = EDGES.map((_, e) => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
+  const uv = new Float32Array(NV * 2);                 // texel centre of this edge's row, step j
+  for (let i = 0; i < IN; i++) for (let j = 0; j < JN; j++) { uv[(i * JN + j) * 2] = (j + .5) / JN; uv[(i * JN + j) * 2 + 1] = (e + .5) / 96; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(index);
   const m = new THREE.Mesh(g, blankMat);
   m.frustumCulled = false;            // no bounding spheres to recompute on every relayout
@@ -229,6 +248,12 @@ function unblockView() {
     m.visible = !inside;
   });
 }
+// Transparent tubes (painted and blank) draw far to near, by the distance from the camera to each edge's midpoint:
+// the meshes all sit at the origin, so three.js's own sort can't tell them apart.
+function depthSort() {
+  const c = camera.position, M = (JN >> 1) * 3;
+  tubes.forEach((m, e) => { const C = CENTER[e]; m.renderOrder = -Math.round(1000 * Math.hypot(c.x - C[M], c.y - C[M + 1], c.z - C[M + 2])); });
+}
 // color every edge from a paint array (the committed one, or a hover preview)
 let shownRadius = new Array(96).fill(false);
 let shown = PAINT;
@@ -249,7 +274,7 @@ function effectInfo(paint) {
   fxCache = { paint, group: grp, F };
   return F;
 }
-const lutMix = [0, 0, 0];
+const lutMix = [0, 0, 0, 1];
 function colorTubes(paint) {
   shown = paint;
   let relayout = false;
@@ -259,7 +284,7 @@ function colorTubes(paint) {
     if (!!pt !== shownRadius[e]) relayout = true;
     if (!pt) { m.material = blankMat; return; }
     m.material = paintMat;
-    const col = m.geometry.attributes.color.array, lut = LUT[pt.g], fx = F && F[e];
+    const lut = LUT[pt.g], fx = F && F[e];
     if (fx) fx.lut = LUT[fx.g];
     for (let j = 0; j < JN; j++) {
       let t = pt.f ? 1 - (j / (JN - 1)) : j / (JN - 1);
@@ -269,14 +294,14 @@ function colorTubes(paint) {
       // blend the two nearest LUT entries: rounding made the rolling colours step ~16 times a second at the
       // default speed, which read as lag (user, 2026-12-07: "this is laggy")
       const x = u * LUTN, i0 = Math.min(LUTN - 1, Math.floor(x)), w = x - i0, a = lut[i0], b = lut[i0 + 1];
-      lutMix[0] = a[0] + (b[0] - a[0]) * w; lutMix[1] = a[1] + (b[1] - a[1]) * w; lutMix[2] = a[2] + (b[2] - a[2]) * w;
+      lutMix[0] = a[0] + (b[0] - a[0]) * w; lutMix[1] = a[1] + (b[1] - a[1]) * w; lutMix[2] = a[2] + (b[2] - a[2]) * w; lutMix[3] = a[3] + (b[3] - a[3]) * w;
       let c = lutMix;
       if (fx) c = sound.color(e, t, c, fx, phase, soundRGB);  // sound to light (js/sound.js)
-      const c0 = c[0], c1 = c[1], c2 = c[2];
-      for (let i = 0, k = j * 3; i < IN; i++, k += JN * 3) { col[k] = c0; col[k + 1] = c1; col[k + 2] = c2; }
+      const k = (e * JN + j) * 4;
+      colTexData[k] = toHalf(c[0]); colTexData[k + 1] = toHalf(c[1]); colTexData[k + 2] = toHalf(c[2]); colTexData[k + 3] = toHalf(c[3]);
     }
-    m.geometry.attributes.color.needsUpdate = true;
   });
+  colTex.needsUpdate = true;
   if (relayout) { shownRadius = paint.map(x => !!x); layoutWithRadii(paint); }
 }
 function layoutWithRadii(paint) { const keep = PAINT; PAINT = paint; layoutTubes(); PAINT = keep; }
@@ -461,8 +486,8 @@ addEventListener('keyup', ev => { if ((ev.key === 'Shift' || ev.key === 'Alt') &
 
 // ---------------- palette + gradient editor ----------------
 const pal = document.getElementById('pal'), bar = document.getElementById('bar');
-const sq = document.getElementById('sq'), sl = document.getElementById('sl');
-const sqx = sq.getContext('2d'), slx = sl.getContext('2d');
+const sq = document.getElementById('sq'), sl = document.getElementById('sl'), op = document.getElementById('op');
+const sqx = sq.getContext('2d'), slx = sl.getContext('2d'), opx = op.getContext('2d');
 GR.forEach((_, g) => {
   const d = document.createElement('div');
   d.addEventListener('click', () => { handPicked = true; clearBrush = false; selectGradient(g); });
@@ -538,8 +563,8 @@ addEventListener('keydown', e => {
 });
 bar.addEventListener('pointerdown', ev => {         // click the bar: new stop there, in the color already there
   const r = bar.getBoundingClientRect(), p = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
-  const [h, s, v] = rgb2hsv(sampleSRGB(GR[cur], p).map(x => x * 255));
-  const st = { p, h, s, v };
+  const c = sampleSRGB(GR[cur], p), [h, s, v] = rgb2hsv(c.map(x => x * 255));
+  const st = { p, h, s, v, a: c[3] };
   GR[cur].stops.push(st);
   gradientEdited();
   dragStop(st, ev);
@@ -568,6 +593,14 @@ function renderPicker() {
   const yy = (1 - v) * 255;
   slx.fillStyle = 'rgba(0,0,0,.55)'; slx.fillRect(0, yy - 2.5, 26, 5);
   slx.fillStyle = '#fff'; slx.fillRect(0, yy - 1, 26, 2);
+  // opacity strip, beside brightness (user, 2026-12-07): the colour solid at the top, clear at the bottom, over a checkerboard
+  for (let y = 0; y < 256; y += 13) for (let x = 0; x < 26; x += 13) { opx.fillStyle = ((x + y) / 13) % 2 ? '#c8c8c8' : '#fff'; opx.fillRect(x, y, 13, 13); }
+  const c = hsv2rgb(h, s, v).map(x => Math.round(x * 255)), og = opx.createLinearGradient(0, 0, 0, 255);
+  og.addColorStop(0, `rgb(${c})`); og.addColorStop(1, `rgba(${c},0)`);
+  opx.fillStyle = og; opx.fillRect(0, 0, 26, 256);
+  const ya = (1 - (sel.a ?? 1)) * 255;
+  opx.fillStyle = 'rgba(0,0,0,.55)'; opx.fillRect(0, ya - 2.5, 26, 5);
+  opx.fillStyle = '#fff'; opx.fillRect(0, ya - 1, 26, 2);
 }
 // ---------------- momentum (user, 2026-12-07): the 4D pad, the view and the colour pickers keep moving after a
 // fling, with no decay, at a capped speed; Space freezes / unfreezes every animation ----------------
@@ -585,12 +618,12 @@ function flingVel(samples) {
 }
 const bounce = (x, v) => x < 0 ? [-x, Math.abs(v)] : x > 1 ? [2 - x, -Math.abs(v)] : [x, v];
 // colour drifts: a stop keeps moving in hue / saturation (the square) or brightness (the slider)
-const drifts = new Map();             // stop -> {g, vh, vs, vv}, oldest first
+const drifts = new Map();             // stop -> {g, vh, vs, vv, va}, oldest first (va: opacity)
 const MAX_DRIFTS = 2;
 function pickerDrag(el, set, kind) {
   el.addEventListener('pointerdown', ev => {
     const r = el.getBoundingClientRect(), s0 = sel, samples = [];
-    const d = drifts.get(s0); if (d) { if (kind === 'sq') d.vh = d.vs = 0; else d.vv = 0; if (!d.vh && !d.vs && !d.vv) drifts.delete(s0); }
+    const d = drifts.get(s0); if (d) { if (kind === 'sq') d.vh = d.vs = 0; else if (kind === 'op') d.va = 0; else d.vv = 0; if (!d.vh && !d.vs && !d.vv && !d.va) drifts.delete(s0); }
     const go = e => {
       const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
       samples.push([performance.now(), x, y]); if (samples.length > 30) samples.shift();
@@ -600,8 +633,8 @@ function pickerDrag(el, set, kind) {
       removeEventListener('pointermove', go); removeEventListener('pointerup', up);
       let [vx, vy] = flingVel(samples); [vx, vy] = cap(vx, vy, MAX_COL);
       if (Math.hypot(vx, vy) < .02) return;
-      const dd = drifts.get(s0) || { g: cur, vh: 0, vs: 0, vv: 0 };
-      if (kind === 'sq') { dd.vh = vx; dd.vs = -vy; } else dd.vv = -vy;
+      const dd = drifts.get(s0) || { g: cur, vh: 0, vs: 0, vv: 0, va: 0 };
+      if (kind === 'sq') { dd.vh = vx; dd.vs = -vy; } else if (kind === 'op') dd.va = -vy; else dd.vv = -vy;
       // at most MAX_DRIFTS stops drift at once, across all gradients (user, 2026-12-07): a new fling stops the oldest
       drifts.delete(s0); drifts.set(s0, dd);
       while (drifts.size > MAX_DRIFTS) drifts.delete(drifts.keys().next().value);
@@ -612,6 +645,7 @@ function pickerDrag(el, set, kind) {
 }
 pickerDrag(sq, (x, y) => { sel.h = Math.min(x, .999); sel.s = 1 - y; }, 'sq');
 pickerDrag(sl, (x, y) => { sel.v = 1 - y; }, 'sl');
+pickerDrag(op, (x, y) => { sel.a = 1 - y; }, 'op');
 function stepDrifts(dt) {
   if (!drifts.size) return;
   const touched = new Set();
@@ -620,6 +654,7 @@ function stepDrifts(dt) {
     s.h = ((s.h + d.vh * dt) % 1 + 1) % 1;                                      // hue wraps round
     [s.s, d.vs] = bounce(s.s + d.vs * dt, d.vs);
     [s.v, d.vv] = bounce(s.v + d.vv * dt, d.vv);
+    if (d.va) [s.a, d.va] = bounce((s.a ?? 1) + d.va * dt, d.va);
     touched.add(d.g);
   });
   touched.forEach(g => rebuildLUT(g));
@@ -785,20 +820,29 @@ function stepPad(dt) {
   [P['roll 1000 to 1111 by'], padVel[1]] = bounce(P['roll 1000 to 1111 by'] + padVel[1] * dt, padVel[1]);
   renderPad(); relayout(); saveSoon();
 }
-// While the pad is at rest (not flung, or frozen with Space), a text box under it takes where 1000 should go, as four
-// entries each 1, -1, -, + or 0 (user, 2026-12-07), and moves the knob there (or to the nearest point the pad reaches).
+// While the pad is at rest (not flung, or frozen with Space), four little boxes over it say where 1000 goes now
+// and take a new place (user, 2026-12-07: "populated with current coords; four little text boxes, no delimiters"):
+// each entry 1, -1, -, +, 0 (or a decimal); Enter moves the knob there (or to the nearest point the pad reaches).
 const qRow = document.createElement('div'); qRow.id = 'qrow';
-qRow.innerHTML = '<span>1000 →</span><input id="qbox" type="text" inputmode="text" autocomplete="off" spellcheck="false" aria-label="Where 1000 goes: four entries, each 1, -1, -, + or 0, separated by spaces, commas or semicolons" data-tip="Where 1000 goes: four entries (1, -1, -, +, 0) separated by spaces, commas or semicolons; Enter moves the knob there">';
-const qBox = qRow.querySelector('input');
-// The box floats over the pad (user, 2026-12-07): it shows while the pad is at rest (or frozen) and the pointer is on
-// the pad or the box; it goes when the pointer moves away, or after 4 s with nothing happening (no pointer movement
-// over it, no typing).
+const QTIP = 'Where 1000 goes: 1, -1, - (−½), + (½), 0 or a decimal in each box; Enter normalizes it onto the 3-sphere and moves the knob there';
+qRow.innerHTML = '<span>1000 →</span>' + [0, 1, 2, 3].map(k => `<input type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="5" aria-label="Where 1000 goes, entry ${k + 1}" data-tip="${QTIP}">`).join('');
+const qBoxes = [...qRow.querySelectorAll('input')];
+const qFocused = () => qBoxes.includes(document.activeElement);
+// the current place of 1000, written the way the boxes take it: halves as - / +, units as 1 / -1, else decimals
+function fillQ() {
+  if (qFocused()) return;
+  const o = offsetQ();
+  qBoxes.forEach((b, k) => { b.value = qFmt(o[k]); });
+}
+function qFmt(x) { return Math.abs(x) < .005 ? '0' : Math.abs(Math.abs(x) - 1) < .005 ? (x < 0 ? '-1' : '1') : Math.abs(Math.abs(x) - .5) < .005 ? (x < 0 ? '-' : '+') : x.toFixed(2).replace(/^(-?)0\./, '$1.'); }
+// The boxes float over the pad (user, 2026-12-07): they show while the pad is at rest (or frozen) and the pointer is
+// on the pad or the boxes; they go when the pointer moves away, or after 4 s with nothing happening.
 let qOver = false, qIdle = null;
 const padAtRest = () => frozen || (!padDrag && !padVel[0] && !padVel[1]);
-function qPoke() { clearTimeout(qIdle); qIdle = setTimeout(() => { if (document.activeElement === qBox) qBox.blur(); qRow.hidden = true; }, 4000); }
+function qPoke() { clearTimeout(qIdle); qIdle = setTimeout(() => { if (qFocused()) document.activeElement.blur(); qRow.hidden = true; }, 4000); }
 function showQBox() {
-  const on = padAtRest() && (qOver || document.activeElement === qBox);
-  if (on && qRow.hidden) qPoke();
+  const on = padAtRest() && (qOver || qFocused());
+  if (on && qRow.hidden) { fillQ(); qPoke(); }
   qRow.hidden = !on;
   if (!on) clearTimeout(qIdle);
 }
@@ -806,22 +850,12 @@ for (const el of [pad, qRow]) {
   el.addEventListener('pointerenter', () => { qOver = true; showQBox(); });
   el.addEventListener('pointerleave', e => {
     if (e.relatedTarget && (pad.contains(e.relatedTarget) || qRow.contains(e.relatedTarget))) return;
-    qOver = false; if (document.activeElement === qBox) qBox.blur(); showQBox();
+    qOver = false; if (qFocused()) document.activeElement.blur(); showQBox();
   });
   el.addEventListener('pointermove', () => { if (!qRow.hidden) qPoke(); });
 }
-qBox.addEventListener('input', qPoke);
-qBox.addEventListener('blur', () => setTimeout(showQBox, 0));
-// entries are delimited by spaces, commas or semicolons (user, 2026-12-07); run together (1+-0) still works
-function parseQ(str) {
-  const val = t => t === '-' ? -1 : t === '+' ? 1 : /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
-  const s = str.trim();
-  let toks = s.split(/[\s,;]+/).filter(Boolean);
-  if (toks.length === 1) { toks = s.match(/[-+]?1|0|[-+]/g); if (!toks || toks.join('') !== s) return null; }
-  if (toks.length !== 4) return null;
-  const q = toks.map(val);
-  return q.every(Number.isFinite) && q.some(x => x) ? q : null;
-}
+// - and + are halves, as fillQ writes them; whatever is typed is then normalized onto the unit 3-sphere (user, 2026-12-07)
+const qVal = t => t === '-' ? -.5 : t === '+' ? .5 : /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
 function moveToQ(q) {
   const n = Math.hypot(...q), tq = q.map(x => x / n);
   const err = (x, y) => { [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']] = [x, y]; const o = offsetQ(); return Math.min(...[1, -1].map(sg => Math.hypot(...o.map((c, k) => c - sg * tq[k])))); };
@@ -835,15 +869,22 @@ function moveToQ(q) {
   [P['roll 1000 to 0100 by'], P['roll 1000 to 1111 by']] = keep;
   return best;
 }
-qBox.addEventListener('keydown', e => {
-  e.stopPropagation();                // typing here never triggers the app's keys (Space, Backspace...)
-  if (e.key !== 'Enter') return;
-  const q = parseQ(qBox.value);
-  if (!q) { toast('Four entries (1, -1, -, +, 0), separated by spaces, commas or semicolons'); return; }
-  const [x, y, er] = moveToQ(q);
-  P['roll 1000 to 0100 by'] = x; P['roll 1000 to 1111 by'] = y; padVel = [0, 0];
-  renderPad(); relayout(); saveSoon();
-  if (er > 1e-3) toast('Moved to the nearest point the pad reaches');
+qBoxes.forEach(b => {
+  b.addEventListener('input', qPoke);
+  b.addEventListener('focus', () => b.select());
+  b.addEventListener('blur', () => setTimeout(() => { showQBox(); if (!qFocused()) fillQ(); }, 0));
+  b.addEventListener('keydown', e => {
+    e.stopPropagation();                // typing here never triggers the app's keys (Space, Backspace...)
+    if (e.key !== 'Enter') return;
+    let q = qBoxes.map(x => qVal(x.value.trim()));
+    if (!q.every(Number.isFinite) || !q.some(x => x)) { toast('Each box: 1, -1, -, + or 0'); return; }
+    const qn = Math.hypot(...q); q = q.map(x => x / qn);          // always onto S³: the boxes show the normalized point
+    qBoxes.forEach((x, k) => { x.value = qFmt(q[k]); });
+    const [x, y, er] = moveToQ(q);
+    P['roll 1000 to 0100 by'] = x; P['roll 1000 to 1111 by'] = y; padVel = [0, 0];
+    renderPad(); relayout(); saveSoon();
+    if (er > 1e-3) toast('Moved to the nearest point the pad reaches');
+  });
 });
 document.getElementById('rotbody').append(rotRow, qRow);   // its own collapsible panel (user, 2026-12-07)
 cornerLabels(); renderPad();
@@ -862,7 +903,7 @@ function collectState() {
     group: activeGroup().name,
     roll: [r4(P['roll 1000 to 0100 by']), r4(P['roll 1000 to 1111 by'])], side: P['multiplying on the'],
     gradient: cur, lastPlaced,
-    gradients: GR.map(gr => [...gr.stops].sort((a, b) => a.p - b.p).map(s => [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v))])),
+    gradients: GR.map(gr => [...gr.stops].sort((a, b) => a.p - b.p).map(s => (s.a ?? 1) < 1 ? [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v)), r4(s.a)] : [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v))])),   // 3rd entry: opacity, only when not solid
     paint: PAINT.map(encPaint),
     rolling: P.roll, rollSpeed: P['roll speed'],
     camera: { pos: camera.position.toArray().map(r4), target: controls.target.toArray().map(r4) },
@@ -870,7 +911,8 @@ function collectState() {
 }
 function applyState(o) {
   if (o.group === 'hypercube') o = { ...o, group: 'compound of three hypercubes' };   // renamed 2026-12-07; old saved states still load
-  if (o.gradients) { GR = o.gradients.slice(0, DEFAULT_GRADIENTS.length).map(st => ({ stops: st.map(([p, h]) => mkStop(p, h)) })); GR.forEach((_, g) => rebuildLUT(g)); }
+  if (o.group === 'all cycles') o = { ...o, group: 'cycles' };                           // renamed 2026-12-07
+  if (o.gradients) { GR = o.gradients.slice(0, DEFAULT_GRADIENTS.length).map(st => ({ stops: st.map(([p, h, a]) => mkStop(p, h, a ?? 1)) })); GR.forEach((_, g) => rebuildLUT(g)); }
   const gi = GROUPS.findIndex(g => g.name === o.group), ci = gi < 0 ? catGroups().findIndex(g => g.name === o.group) : -1;
   if (gi >= 0) { P.group = lastMenu = gi; genPick = null; closeGeneral(); }
   else if (ci >= 0) { P.group = GENERAL; genPick = ci; openGeneral(); }
@@ -884,6 +926,7 @@ function applyState(o) {
   hover = null;
   selectGradient(o.gradient ?? 0);
   layoutTubes(); shownRadius = PAINT.map(x => !!x); showPreview();
+  if (!PAINT.some(Boolean)) groupPreset();          // never load an empty painting (user, 2026-12-07): the group's preset instead
 }
 const toastEl = document.getElementById('toast');
 let toastT;
@@ -927,16 +970,18 @@ const showPanel = () => { presets.hidden = !presets.children.length; };
 function addPainting(st, thumb, save = true, name = null) {
   const rec = { thumb, state: st }; if (name) rec.name = name;
   presets.appendChild(item(thumb, name || 'Saved painting' + (st.saved ? ', ' + new Date(st.saved).toLocaleString() : ''),
-    () => { applyState(rec.state); record(); },
+    // picking a preset leaves the panels as they are (user, 2026-12-07: "don't close the panels")
+    () => { const s = rec.state; applyState(s.ui ? { ...s, ui: { ...s.ui, collapsed: undefined, openOrder: undefined } } : s); record(); },
     () => { store.items = store.items.filter(x => x !== rec); saveStore(); showPanel(); }));
   if (save) { store.items.push(rec); saveStore(); }
   showPanel();
 }
 // Stocked once with three presets (user, 2026-12-07: "stock it with three good ones: 24-cell, couple from the group
 // menu"): each group's own preset coloring, made at startup; they can be removed like any other.
-const STOCK = [['twentyfourcell', '24-cell'], ['compound of three hypercubes', 'Compound of three hypercubes'], ['rightW', 'rightW']];
+const STOCK = [['twentyfourcell', '24-cell'], ['compound of three hypercubes', 'Compound of three hypercubes'], ['cycles', 'Cycles']];   // was rightW, dropped from the menu (session F, 2026-12-07)
 // Bumping STOCK_V puts back any stocked preset that's missing (once per bump), e.g. to restore deleted ones.
-const STOCK_V = 2;
+const STOCK_V = 3;
+const STOCK_GONE = new Set(['rightW']);   // stocked presets whose group left the menu: removed on the bump
 function stockPresets() {
   const keep = { paint: PAINT, group: P.group, lastMenu, genPick }, out = [], have = new Set(store.items.map(r => r.name));
   for (const [g, name] of STOCK) {
@@ -949,7 +994,7 @@ function stockPresets() {
   return out;
 }
 function buildPanel() {
-  if ((store.stocked || 0) < STOCK_V) { store.items.unshift(...stockPresets()); store.stocked = STOCK_V; saveStore(); }
+  if ((store.stocked || 0) < STOCK_V) { store.items = store.items.filter(r => !STOCK_GONE.has(r.name)); store.items.unshift(...stockPresets()); store.stocked = STOCK_V; saveStore(); }
   store.items.forEach(rec => addPainting(rec.state, rec.thumb, false, rec.name));
   showPanel();
 }
@@ -1216,7 +1261,7 @@ collectState = () => ({ ...baseCollect(), ui: {
   padVel: padVel.map(r4), orbitVel: orbitVel.map(r4),
   // each gradient stop keeps its own colour drift, across reloads too: [gradient, stop index (sorted), dHue, dSat, dBright]
   openOrder,
-  drifts: [...drifts].map(([st, d]) => [d.g, [...GR[d.g].stops].sort((a, b) => a.p - b.p).indexOf(st), r4(d.vh), r4(d.vs), r4(d.vv)]).filter(x => x[1] >= 0),
+  drifts: [...drifts].map(([st, d]) => [d.g, [...GR[d.g].stops].sort((a, b) => a.p - b.p).indexOf(st), r4(d.vh), r4(d.vs), r4(d.vv), r4(d.va || 0)]).filter(x => x[1] >= 0),
 } });
 const baseApply = applyState;
 applyState = o => {
@@ -1228,7 +1273,7 @@ applyState = o => {
   if (u.effect) { sound.setEffect(u.effect); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === sound.S.effect)); }
   if (u.clear) { clearBrush = true; renderPalette(); }
   if (u.padVel) padVel = u.padVel.slice(); if (u.orbitVel) orbitVel = u.orbitVel.slice();
-  if (u.drifts) { drifts.clear(); u.drifts.slice(-MAX_DRIFTS).forEach(([g, i, vh, vs, vv]) => { const st = GR[g] && [...GR[g].stops].sort((a, b) => a.p - b.p)[i]; if (st) drifts.set(st, { g, vh, vs, vv }); }); }
+  if (u.drifts) { drifts.clear(); u.drifts.slice(-MAX_DRIFTS).forEach(([g, i, vh, vs, vv, va = 0]) => { const st = GR[g] && [...GR[g].stops].sort((a, b) => a.p - b.p)[i]; if (st) drifts.set(st, { g, vh, vs, vv, va }); }); }
   showQBox();
 };
 window.fourDLO = { collectState, applyState, copyState, GROUPS };
@@ -1249,6 +1294,7 @@ layoutTubes();
 showPreview();
 buildPanel();
 try { const st = JSON.parse(localStorage.getItem(STATE_KEY)); if (st && st.app === APP) applyState(st); } catch {}
+if (!PAINT.some(Boolean)) groupPreset();          // never start empty (user, 2026-12-07)
 restoring = false;
 H.stack = []; H.i = -1;
 record();                                        // the opening state is the first undo step
@@ -1271,5 +1317,5 @@ renderer.setAnimationLoop(now => {
     } else if (drifts.size) colorTubes(shown);
     if (listening) drawMeter();
   }
-  controls.update(); unblockView(); renderer.render(scene, camera);
+  controls.update(); unblockView(); depthSort(); renderer.render(scene, camera);
 });
