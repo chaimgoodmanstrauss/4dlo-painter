@@ -7,3 +7,5 @@
 * 2026-12-07 17:20 (session E) Q: "archive the old 4dlo app" — what on the server? A: Move to /4dlo-archive/ (apps/4dlo-archive/), /4DLO/ 301-redirects there; WP page needs the new block right away
 * 2026-12-07 17:20 (session E) Q: slider pad "pausing" opens the 4-digit text box — when? A: Pad at rest (whenever the knob isn't moving: never flung, stopped by a click, or frozen with Space)
 * 2026-12-07 17:20 (session E) Q: red-pink scheme default — how? A: Sample from screenshot (build the default first gradient from colors sampled in the screenshot)
+* 2026-12-08 08:30 Q: "Remove the orbits -- just the basic 24 cell for that one" (spectrum) — which? A: Ignore orbits in colour (spectrum colours every painted edge the same way, from the whole gradient; shape and painting unchanged)
+* 2026-12-08 08:41 Q: spectrum "doesn't seem to work well" — after reload (stale main.js cache fixed), what's wrong? A: works fine, no worry

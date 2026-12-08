@@ -4,19 +4,19 @@
 // projected from -1 (1 -> origin, i, j, k -> unit axes), as in the old hdloviewer.
 
 import * as THREE from 'three';
-import { OrbitControls } from '../lib/OrbitControls.js?v=202612071758';
+import { OrbitControls } from '../lib/OrbitControls.js?v=202612081200';
 import GUI from '../lib/lil-gui.esm.min.js?v=202612071758';
 import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612071758';
 import OLD_GROUPS from './oldgroups.js?v=202612071758';
 import CATALOG from './catalog.js?v=202612071758';
-import { createSound, EFFECTS } from './sound.js?v=202612072300';
+import { createSound, EFFECTS } from './sound.js?v=202612081330';
 
 // sound to light (js/sound.js); its panel is wired up just before 'go'
 const soundRGB = [0, 0, 0, 1];          // sound.color writes colour + alpha
 const sound = createSound({ toast, onChange: () => {
-  micBtn.classList.toggle('on', sound.active); micBtn.setAttribute('aria-pressed', sound.active);
+  micBtns.forEach(b => { b.classList.toggle('on', sound.active); b.setAttribute('aria-pressed', sound.active); });
   document.getElementById('soundpanel').classList.toggle('live', sound.active);
-  if (!sound.active) { drawMeter(); colorTubes(shown); }
+  if (!sound.active) colorTubes(shown);
 } });
 
 const APP = '4dlo-painter';
@@ -871,7 +871,7 @@ function collectState() {
     gradients: GR.map(gr => [...gr.stops].sort((a, b) => a.p - b.p).map(s => (s.a ?? 1) < 1 ? [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v)), r4(s.a)] : [r4(s.p), toHex(hsv2rgb(s.h, s.s, s.v))])),   // 3rd entry: opacity, only when not solid
     paint: PAINT.map(encPaint),
     rolling: P.roll, rollSpeed: P['roll speed'],
-    camera: { pos: camera.position.toArray().map(r4), target: controls.target.toArray().map(r4) },
+    camera: { pos: camera.position.toArray().map(r4), target: controls.target.toArray().map(r4), up: camera.up.toArray().map(r4) },
   };
 }
 function applyState(o) {
@@ -885,7 +885,7 @@ function applyState(o) {
   if (o.side) P['multiplying on the'] = o.side;
   if (o.paint) PAINT = o.paint.map(decPaint);
   chain = null;
-  if (o.camera) { camera.position.fromArray(o.camera.pos); controls.target.fromArray(o.camera.target); controls.update(); }
+  if (o.camera) { camera.up.fromArray(o.camera.up || [0, 1, 0]).normalize(); camera.position.fromArray(o.camera.pos); controls.target.fromArray(o.camera.target); controls.update(); }
   gui.controllersRecursive().forEach(c => c.updateDisplay()); renderPad(); renderSide();
   if ('lastPlaced' in o) lastPlaced = o.lastPlaced;
   hover = null;
@@ -1097,14 +1097,9 @@ addEventListener('keydown', e => {
 // hover tips: the kit's (cgs-ui.js, data-tip; 2 s delay, mouse only)
 
 // ---------------- sound to light (js/sound.js; mic permission is asked on the first click of the mic button) ----------------
-const micBtn = document.getElementById('mic'), fxRow = document.getElementById('fx');   // sensitivity slider removed (user, 2026-12-07); sens stays .5
-const meter = document.getElementById('meter'), mctx = meter.getContext('2d');
-function drawMeter() {
-  const w = meter.width, h = meter.height, b = sound.level(), n = b.length;
-  mctx.clearRect(0, 0, w, h);
-  mctx.fillStyle = '#4f46e5';
-  for (let i = 0; i < n; i++) { const v = b[i] * h; mctx.fillRect(i * w / n + 1, h - v, w / n - 2, v); }
-}
+// two mic buttons: the top one, and the sound panel's own (the top one hides while that panel is open: index.html CSS);
+// the level meter was removed (user, 2026-12-08)
+const micBtns = [document.getElementById('mic'), document.getElementById('mic2')], fxRow = document.getElementById('fx');   // sensitivity slider removed (user, 2026-12-07); sens stays .5
 EFFECTS.forEach(([name, tipText]) => {
   const bt = document.createElement('button');
   bt.type = 'button'; bt.textContent = name; bt.dataset.tip = tipText; bt.setAttribute('aria-label', tipText);
@@ -1112,37 +1107,53 @@ EFFECTS.forEach(([name, tipText]) => {
   bt.onclick = () => { sound.setEffect(name); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === bt)); bt.blur(); saveSoon(); };
   fxRow.appendChild(bt);
 });
-micBtn.onclick = () => sound.toggle();
+micBtns.forEach(b => { b.onclick = () => { sound.toggle(); b.blur(); }; });
 
 // ---------------- view momentum: a fling keeps the view turning, no decay, capped speed (user, 2026-12-07) ----------------
-const sph = new THREE.Spherical(), offV = new THREE.Vector3();
-let orbitVel = [0, 0], orbitPrev = [0, 0], orbitSamples = [], orbitDragging = false;
-const camSph = () => sph.setFromVector3(offV.copy(camera.position).sub(controls.target));
-controls.addEventListener('start', () => { orbitDragging = true; orbitPrev = orbitVel; orbitVel = [0, 0]; orbitSamples = []; });
+// The fling is a fixed rotation of the camera round the target (angular velocity orbitW, world rad/s), turning camera.up
+// with it, so it rolls on over the poles instead of bouncing off them (user, 2026-12-08: "momentum in the orbital
+// controller bounces -- should roll continuously"; it used to reflect the polar angle at .05 / π - .05). OrbitControls
+// (lib, patched) orbits round the current camera.up, so drags after a roll are relative to the rolled view.
+// Speed measured by cgsUI.momentum (no minimum speed), driven here so Space freezes it.
+const sph = new THREE.Spherical(), offV = new THREE.Vector3(), upQ = new THREE.Quaternion(), Y_UP = new THREE.Vector3(0, 1, 0);
+const orbitW = new THREE.Vector3(), orbitPrevW = new THREE.Vector3(), rightV = new THREE.Vector3(), rotQ = new THREE.Quaternion();
+let orbitDragging = false, orbitMoved = 0, orbitLast = null;
+const orbitM = cgsUI.momentum();
+// spherical angles of the camera in camera.up's frame (as OrbitControls sees them)
+const camSph = () => sph.setFromVector3(offV.copy(camera.position).sub(controls.target).applyQuaternion(upQ.setFromUnitVectors(camera.up, Y_UP)));
+// [dθ/dt, dφ/dt] -> world angular velocity: θ turns round camera.up, φ round the camera's right axis (up × offset)
+function velToW(vt, vp, out = orbitW) {
+  offV.copy(camera.position).sub(controls.target).normalize();
+  rightV.crossVectors(camera.up, offV); if (rightV.lengthSq() < 1e-12) rightV.setFromMatrixColumn(camera.matrixWorld, 0);
+  return out.copy(camera.up).normalize().multiplyScalar(vt).addScaledVector(rightV.normalize(), vp);
+}
+controls.addEventListener('start', () => {
+  orbitDragging = true; orbitPrevW.copy(orbitW); orbitW.set(0, 0, 0); orbitMoved = 0;
+  camSph(); orbitLast = [sph.theta, sph.phi]; orbitM.grab(sph.theta, sph.phi);
+});
 controls.addEventListener('change', () => {
   saveSoon();
   if (!orbitDragging) return;
   camSph(); let th = sph.theta;
-  const last = orbitSamples[orbitSamples.length - 1];
-  if (last) th += Math.round((last[1] - th) / (2 * Math.PI)) * 2 * Math.PI;      // unwrap round ±π
-  orbitSamples.push([performance.now(), th, sph.phi]); if (orbitSamples.length > 30) orbitSamples.shift();
+  th += Math.round((orbitLast[0] - th) / (2 * Math.PI)) * 2 * Math.PI;      // unwrap round ±π
+  orbitMoved += Math.hypot(th - orbitLast[0], sph.phi - orbitLast[1]); orbitLast = [th, sph.phi];
+  orbitM.track(th, sph.phi);
 });
 controls.addEventListener('end', () => {
   orbitDragging = false;
-  const a = orbitSamples[0], b = orbitSamples[orbitSamples.length - 1];
-  if (!a || Math.hypot(b[1] - a[1], b[2] - a[2]) < .01) { orbitVel = orbitPrev; return; }   // a click or a zoom: keep turning
-  const v = cap(...flingVel(orbitSamples), MAX_ORBIT);
-  orbitVel = Math.hypot(...v) < .03 ? [0, 0] : v;
+  const flung = orbitM.release(), { vx, vy } = orbitM.velocity; orbitM.stop();   // kit measures (rad / ms); we drive it
+  if (orbitMoved < .01) { orbitW.copy(orbitPrevW); return; }                      // a click or a zoom: keep turning
+  if (!flung) return;                                                             // held still before letting go: stop
+  const v = cap(vx * 1000, vy * 1000, MAX_ORBIT);
+  velToW(v[0], v[1]);
 });
 function stepOrbit(dt) {
-  if (orbitDragging || (!orbitVel[0] && !orbitVel[1])) return;
-  camSph();
-  sph.theta += orbitVel[0] * dt;
-  sph.phi += orbitVel[1] * dt;
-  const lo = .05, hi = Math.PI - .05;
-  if (sph.phi < lo) { sph.phi = 2 * lo - sph.phi; orbitVel[1] = Math.abs(orbitVel[1]); }
-  if (sph.phi > hi) { sph.phi = 2 * hi - sph.phi; orbitVel[1] = -Math.abs(orbitVel[1]); }
-  camera.position.copy(controls.target).add(offV.setFromSpherical(sph));
+  if (orbitDragging) return;
+  const w = orbitW.length(); if (!w) return;
+  rotQ.setFromAxisAngle(offV.copy(orbitW).divideScalar(w), w * dt);
+  offV.copy(camera.position).sub(controls.target).applyQuaternion(rotQ);
+  camera.position.copy(controls.target).add(offV);
+  camera.up.applyQuaternion(rotQ).normalize();
   camera.lookAt(controls.target);
   saveSoon();
 }
@@ -1204,7 +1215,7 @@ const baseCollect = collectState;
 collectState = () => ({ ...baseCollect(), ui: {
   collapsed: cpanels.filter(p => p.classList.contains('collapsed')).map(p => p.dataset.key),
   effect: sound.S.effect, clear: clearBrush, panelsV: 2,
-  padVel: padVel.map(r4), orbitVel: orbitVel.map(r4),
+  padVel: padVel.map(r4), orbitW: orbitW.toArray().map(r4),
   // each gradient stop keeps its own colour drift, across reloads too: [gradient, stop index (sorted), dHue, dSat, dBright]
   openOrder,
   drifts: [...drifts].map(([st, d]) => [d.g, [...GR[d.g].stops].sort((a, b) => a.p - b.p).indexOf(st), r4(d.vh), r4(d.vs), r4(d.vv), r4(d.va || 0)]).filter(x => x[1] >= 0),
@@ -1218,7 +1229,8 @@ applyState = o => {
   arrangeIcons();
   if (u.effect) { sound.setEffect(u.effect); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === sound.S.effect)); }
   if (u.clear) { clearBrush = true; renderPalette(); }
-  if (u.padVel) padVel = u.padVel.slice(); if (u.orbitVel) orbitVel = u.orbitVel.slice();
+  if (u.padVel) padVel = u.padVel.slice();
+  if (u.orbitW) orbitW.fromArray(u.orbitW); else if (u.orbitVel) velToW(...u.orbitVel);   // orbitVel: older [dθ, dφ] form
   if (u.drifts) { drifts.clear(); u.drifts.slice(-MAX_DRIFTS).forEach(([g, i, vh, vs, vv, va = 0]) => { const st = GR[g] && [...GR[g].stops].sort((a, b) => a.p - b.p)[i]; if (st) drifts.set(st, { g, vh, vs, vv, va }); }); }
   showQBox();
 };
@@ -1261,7 +1273,6 @@ renderer.setAnimationLoop(now => {
       if (P.roll) { phase = (phase + P['roll speed'] * dt) % 1; if (phase < 0) phase += 1; }
       colorTubes(shown);
     } else if (drifts.size) colorTubes(shown);
-    if (listening) drawMeter();
   }
   controls.update(); unblockView(); depthSort(); renderer.render(scene, camera);
 });

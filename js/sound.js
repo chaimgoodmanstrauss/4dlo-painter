@@ -4,15 +4,15 @@
 //             ORBIT (not per edge), so every image of an edge burns the same and the group's symmetry is kept;
 //             each orbit listens to its own slice of the spectrum, and burns in its own colour (black -> the
 //             orbit's colour -> white hot), as the controller's HeatColor does with one palette.
-//   spectrum  FFTSpectrumColorFunction: low to high frequencies along each edge, brightness = level, colours
-//             from the orbit's own slice of its gradient, still rolling (the controller's "motion").
+//   spectrum  FFTSpectrumColorFunction: low to high frequencies along each edge (the range of pitches in use, spread),
+//             only the strongest pitches lit; colours from the whole gradient, no orbits, still rolling.
 //   balls     FFTBouncingBallsColorFunction: a ball per sound onset (the controller spawned one every frame,
 //             threshold unused), its colour from the loudest band within the orbit's slice; gravity really pulls
 //             toward the start (the controller added it the other way), physics in seconds rather than per frame.
-//   pulse     was BassPulseFunction; now a vibrato (user, 2026-12-07): the light trembles 14 times a second, its
+//   pulse     was BassPulseFunction; now a deep, drum-like vibrato (user, 2026-12-07/08): the light trembles 9 times a second, its
 //             colour set by the pitch (the spectrum's centroid, read along the gradient from the orbit's place in it),
-//             its intensity by the volume.
-// (beat removed, user 2026-12-07.) Different orbits always get different colours (user, 2026-12-07): main.js gives
+//             its intensity by the volume; each orbit answers its own slice of the pitches in use most (all a little).
+// (beat removed, user 2026-12-07.) Different orbits always get different colours (user, 2026-12-07; except spectrum, 2026-12-08): main.js gives
 // every painted edge an effect slice of its gradient, one per orbit (fxInfo), and the effects colour from that.
 // Levels are auto-gained against a decaying peak (the controller's constants were "not on the same scale"),
 // and, as the controller's audio palettes did, the painting returns when it has been quiet for a while.
@@ -29,18 +29,25 @@ const QUIET_S = 1.2;                   // AUDIO_TIMEOUT_SECONDS (was 2; shorter,
 const RELEASE = .7;                    // held levels fall at most this much a second
 const GREY = .6, CLEAR_A = .35;        // the blank edges' look: 0xcccccc (linear ~.6) at 35% opacity
 const BLACK_FADE = .5, COLOR_FADE = .5; // seconds: black -> translucent, then translucent -> the painting
-const VIB_HZ = 14, VIB_DEPTH = .55;    // pulse vibrato: 1/14 s period; how deep the intensity trembles
+// pulse (user 2026-12-08: "deeper and a little slower, like a big drum vibrating"): was 14 Hz, depth .55
+const VIB_HZ = 9, VIB_DEPTH = .9;      // pulse vibrato: 1/9 s period; how deep the intensity trembles (.9: nearly dark in the troughs)
+const ORB_FLOOR = .2;                  // pulse: every orbit answers every pitch this much; its own pitches at full
+const SPEC_RELEASE = 3;                // spectrum's own held level falls this much a second (quick: follows pitch changes)
 export const EFFECTS = [
   ['fire', 'Fire: sound sparks heat that rises along each edge, each orbit in its own colour'],
   ['spectrum', 'Spectrum: low to high frequencies along each edge'],
   ['balls', 'Balls: each sound bounces a ball down every edge'],
-  ['pulse', 'Pulse: a vibrato, 14 times a second; colour by pitch, intensity by volume'],
+  ['pulse', 'Pulse: a deep drum-like vibrato, 9 times a second; colour by pitch, each orbit strongest on its own pitches'],
 ];
 
 export function createSound({ toast, onChange }) {
   const S = { on: false, effect: 'fire', sens: .5, mix: 0, blk: 0 };   // mix: sound vs painting; blk: dark = black (1) or translucent (0)
   let ac = null, stream = null, an = null, fbuf = null, edges = null;
   const lev = new Float32Array(NB);   // held level per band: up at once, down by RELEASE a second
+  const levS = new Float32Array(NB);  // spectrum's held level: quicker release, so it follows pitch
+  const act = new Float32Array(NB);   // recent activity per band (8 s memory): the range of pitches in use
+  let rLo = 0, rHi = NB;               // that range, in bands, smoothed: spectrum and pulse spread it across edges / orbits
+  const orbW = new Float32Array(128);  // pulse: each orbit's response to the current pitches (ORB_FLOOR..1)
   let heldAll = 0, pitch = .5;         // held loudest band; smoothed pitch (0 = 50 Hz .. 1 = 10 kHz, log)
   const band = new Float32Array(NB), prevBand = new Float32Array(NB), db = new Float32Array(NB);
   const noise = new Float32Array(NB).fill(-80);   // each band's ambient level
@@ -48,6 +55,8 @@ export function createSound({ toast, onChange }) {
   const balls = [];
   const fire = new Map();              // orbit -> Float32Array heat cells
   const NF = 32;
+  const GLOW = .5;                     // afterglow: a lit spot fades at most this much a second (user 2026-12-08: sparks more persistent)
+  const fireN = new Map();            // orbit -> its level at the last fire step (sparks follow rises)
   let fireAcc = 0, nOrbits = 1;
 
   async function start() {
@@ -99,11 +108,24 @@ export function createSound({ toast, onChange }) {
     const gate = -48 - 24 * S.sens;
     let mx = 0;
     for (let b = 0; b < NB; b++) {
-      if (db[b] > -110) noise[b] = db[b] < noise[b] ? noise[b] + (db[b] - noise[b]) * Math.min(1, dt * 4) : Math.min(db[b], noise[b] + 1.5 * dt);
+      if (db[b] > -110) noise[b] = db[b] < noise[b] ? noise[b] + (db[b] - noise[b]) * Math.min(1, dt * 4) : Math.min(db[b], noise[b] + .2 * dt);   // ambient rises slowly (was 1.5 dB/s: steady music got gated out in ~10 s)
       const bottom = Math.max(gate, noise[b] + 12, peakDb - 30);
       const v = Math.max(0, Math.min(1, (db[b] - bottom) / Math.max(18, peakDb - bottom)));
       band[b] = v * v; if (band[b] > mx) mx = band[b];
       lev[b] = Math.max(v, lev[b] - RELEASE * dt);
+      levS[b] = Math.max(v, levS[b] - SPEC_RELEASE * dt);
+      act[b] = Math.max(v, act[b] - dt / 8);
+    }
+    // the range of pitches in use (a voice uses ~65 Hz-1 kHz, the lower half of the bands): at least 6 bands wide
+    let aLo = 0, aHi = NB; while (aLo < NB - 1 && act[aLo] < .2) aLo++; while (aHi > aLo + 1 && act[aHi - 1] < .2) aHi--;
+    if (aHi - aLo < 6) { const c = (aLo + aHi) / 2; aLo = Math.max(0, Math.min(NB - 6, c - 3)); aHi = aLo + 6; }
+    rLo += (aLo - rLo) * Math.min(1, dt / .5); rHi += (aHi - rHi) * Math.min(1, dt / .5);
+    // pulse: orbit o of n listens most to its own slice of that range
+    let lmax = .05; for (let b = 0; b < NB; b++) lmax = Math.max(lmax, lev[b]);
+    for (let o = 0; o < Math.min(nOrbits, orbW.length); o++) {
+      const a = rLo + (rHi - rLo) * o / nOrbits, z = rLo + (rHi - rLo) * (o + 1) / nOrbits;
+      let m = 0; for (let b = Math.floor(a); b < Math.max(Math.floor(a) + 1, Math.ceil(z)); b++) m = Math.max(m, lev[Math.min(NB - 1, b)]);
+      orbW[o] = ORB_FLOOR + (1 - ORB_FLOOR) * Math.min(1, m / lmax);
     }
     let bs = 0; for (let b = 0; b < 5; b++) bs += band[b]; bass = bs / 5;
     let ha = 0, cw = 0, cs = 0; for (let b = 0; b < NB; b++) { ha = Math.max(ha, lev[b]); cw += band[b]; cs += band[b] * b; }
@@ -118,7 +140,7 @@ export function createSound({ toast, onChange }) {
     // balls: one per onset, coloured by the loudest band
     let lb = 0; for (let b = 1; b < NB; b++) if (band[b] > band[lb]) lb = b;
     if (band[lb] > .25 && band[lb] - prevBand[lb] > .08 && now - lastSpawn > .06 && balls.length < 60) {
-      lastSpawn = now; balls.push({ x: 1, v: -(.6 + 1.6 * band[lb]), hue: lb / (NB - 1), life: 0 });
+      lastSpawn = now; balls.push({ x: 1, v: -(.6 + 1.6 * band[lb]), hue: Math.max(0, Math.min(1, (lb - rLo) / Math.max(1, rHi - rLo - 1))), life: 0 });   // colour: place in the pitches in use (2026-12-08)
     }
     for (let i = balls.length - 1; i >= 0; i--) {
       const B = balls[i]; B.life += dt; B.v -= 2.5 * dt; B.x += B.v * dt;
@@ -133,13 +155,23 @@ export function createSound({ toast, onChange }) {
   }
   // Fire2012, one heat strip per orbit: cool, drift up the edge, spark near the start from the orbit's own bands
   function stepFire(h, o) {
-    for (let i = 0; i < NF; i++) h[i] = Math.max(0, h[i] - Math.random() * (.005 + .2 / NF));          // cooling (slower: more persistent)
+    // cooling near Fire2012 strength (~.018 a step; was ~.0056, which let cells 0-1 saturate and flood the edge; any lower
+    // and a steady tone floods again, so persistence comes from the afterglow below instead)
+    for (let i = 0; i < NF; i++) h[i] = Math.max(0, h[i] - Math.random() * .035);
     for (let k = NF - 1; k >= 2; k--) h[k] = (h[k - 1] + 2 * h[k - 2]) / 3;                          // heat drifts up
-    const span = NB / Math.max(1, nOrbits), lo = Math.floor((o % NB) * Math.min(1, span)) % NB;
-    const hi = Math.min(NB, Math.max(lo + 1, Math.floor(lo + span)));
+    // orbit o of n listens to its own slice of the pitches in use (rLo..rHi; was all 24 bands, so with a voice the
+    // orbits given the upper bands rarely lit; 2026-12-08), slices of at least one band
+    const no = Math.max(1, nOrbits), oo = o % no, a = rLo + (rHi - rLo) * oo / no;
+    const lo = Math.max(0, Math.min(NB - 1, Math.floor(a))), hi = Math.min(NB, Math.max(lo + 1, Math.ceil(rLo + (rHi - rLo) * (oo + 1) / no)));
     let n = 0; for (let b = lo; b < hi; b++) n = Math.max(n, band[b]);
     n = Math.max(n, .6 * bass);                                                                      // the bass feeds every fire
-    if (n > .04 && Math.random() < .2 + .5 * n) { const k = Math.floor(Math.random() * 4); h[k] = Math.min(1, h[k] + .2 + .5 * n); }   // toned down
+    // sparks follow the rise in level (an onset flares, a steady drone settles to embers), not the auto-gained level
+    const rise = Math.max(0, n - (fireN.get(o) ?? 0)); fireN.set(o, n);
+    const amt = Math.min(1, 1.6 * rise + .12 * n * n);
+    if (amt > .03 && Math.random() < .3 + .7 * Math.min(1, 3 * amt)) { const k = Math.floor(Math.random() * 4); h[k] = Math.min(1, h[k] + amt); }
+    // (no damping of cell 2 as the controller does: with sparks only in cells 0-3 it chokes the flames; tried, 2026-12-08)
+    // afterglow: what is shown (the second half of the array) holds each spot's heat and fades it slowly
+    for (let i = 0; i < NF; i++) h[NF + i] = Math.max(h[i], h[NF + i] - GLOW / 60);
   }
 
   const tmp = [0, 0, 0], oc = [0, 0, 0];
@@ -162,8 +194,8 @@ export function createSound({ toast, onChange }) {
     let L = 1;                                   // how lit: 0 = the blank look, 1 = the colour fx at full
     switch (S.effect) {
       case 'fire': {
-        let h = fire.get(F.o); if (!h) { h = new Float32Array(NF); fire.set(F.o, h); }
-        const x = t * (NF - 1), i = Math.min(NF - 2, Math.floor(x)), v = h[i] + (h[i + 1] - h[i]) * (x - i);
+        let h = fire.get(F.o); if (!h) { h = new Float32Array(2 * NF); fire.set(F.o, h); }
+        const x = t * (NF - 1), i = Math.min(NF - 2, Math.floor(x)), v = h[NF + i] + (h[NF + i + 1] - h[NF + i]) * (x - i);   // the afterglow
         orbitColor(F, oc);
         L = Math.min(1, v / .6);
         const w = v > .6 ? Math.min(1, (v - .6) / .4) * .45 : 0;     // white hot, toned down (was up to .85)
@@ -171,9 +203,16 @@ export function createSound({ toast, onChange }) {
         break;
       }
       case 'spectrum': {
-        const x = t * (NB - 1), i = Math.min(NB - 2, Math.floor(x)), v = lev[i] + (lev[i + 1] - lev[i]) * (x - i);
-        L = Math.min(1, 1.5 * v);                // held, unsquared level, boosted: responds more
-        const c = rolling(F, t, phase); fx[0] = c[0]; fx[1] = c[1]; fx[2] = c[2]; break;
+        // (user 2026-12-08) dramatic in pitch: the range of pitches in use is spread along the edge, and only the
+        // strongest pitches light (level against the loudest, to the 2.5th power); no orbits: every painted edge alike,
+        // coloured from its whole gradient, still rolling
+        const x = rLo + t * Math.max(1, rHi - rLo - 1), i = Math.max(0, Math.min(NB - 2, Math.floor(x)));
+        const v = levS[i] + (levS[i + 1] - levS[i]) * Math.min(1, x - i);
+        let sm = .05; for (let b = 0; b < NB; b++) sm = Math.max(sm, levS[b]);
+        L = Math.min(1, 1.3 * Math.pow(v / sm, 2.5)) * Math.min(1, 2 * sm);
+        let u = t - phase; u -= Math.floor(u);
+        const lut = F.lut, c = lut[Math.min(lut.length - 1, Math.round(u * (lut.length - 1)))];
+        fx[0] = c[0]; fx[1] = c[1]; fx[2] = c[2]; break;
       }
       case 'balls': {
         let r = 0, g = 0, b = 0;
@@ -193,7 +232,7 @@ export function createSound({ toast, onChange }) {
         const lut = F.lut, c = lut[Math.min(lut.length - 1, Math.round(u * (lut.length - 1)))];
         const mx = Math.max(c[0], c[1], c[2], 1e-3), mn = Math.min(c[0], c[1], c[2]);
         for (let j = 0; j < 3; j++) fx[j] = Math.max(0, (c[j] - .7 * mn) / (mx - .7 * mn + 1e-3));   // vibrant: full brightness and saturation
-        L = Math.min(1, 1.6 * heldAll) * (1 - VIB_DEPTH * (.5 + .5 * vib));
+        L = Math.min(1, 1.6 * heldAll) * orbW[F.o % orbW.length] * (1 - VIB_DEPTH * (.5 + .5 * vib));   // each orbit strongest on its own pitches
         break;
       }
     }
@@ -211,7 +250,7 @@ export function createSound({ toast, onChange }) {
   return {
     S, toggle, stop, tick, color, level: () => band,
     get active() { return S.on; },
-    setOrbits(n) { if (n !== nOrbits) { nOrbits = n; fire.clear(); } },
-    setEffect(name) { if (!EFFECTS.some(x => x[0] === name)) name = 'fire'; S.effect = name; balls.length = 0; fire.clear(); },
+    setOrbits(n) { if (n !== nOrbits) { nOrbits = n; fire.clear(); fireN.clear(); } },
+    setEffect(name) { if (!EFFECTS.some(x => x[0] === name)) name = 'fire'; S.effect = name; balls.length = 0; fire.clear(); fireN.clear(); },
   };
 }

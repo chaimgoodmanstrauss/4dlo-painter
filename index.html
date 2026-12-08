@@ -169,17 +169,21 @@
   .titleLinks a:hover { text-decoration:underline; }
   #apptitle:hover .titleLinks, #paneltitle:hover .titleLinks { display:block; }
   /* "4DLO" at the top of the panel, with the same links pop-up as the title (user, 2026-12-07) */
-  #paneltitle { position:relative; z-index:6; align-self:flex-start; user-select:none; cursor:default; }
-  #paneltitle .big { font:600 28.5px/1.15 system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; color:var(--text); }
+  #paneltitle { position:relative; z-index:6; align-self:center;   /* centred on the line (was top), user 2026-12-08 */ user-select:none; cursor:default; }
+  #paneltitle .big { font:600 38px/1   /* larger (was 28.5px), user 2026-12-08 */ system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; color:var(--text); }
   #paneltitle .titleLinks { position:fixed; top:calc(62px + env(safe-area-inset-top)); right:calc(16px + env(safe-area-inset-right)); left:auto; margin-top:0; }   /* fixed, so the panel (overflow:auto) does not clip it; it opens leftward over the view */
   /* sound to light panel (js/sound.js) */
   .sndhead { display:flex; align-items:center; gap:10px; padding:4px 4px 0; }
   .sndhead .lbl { font-weight:600; font-size:18px; flex:1; }
   /* mic button back at the top, beside "Make some funny noises!" (user, 2026-12-07 evening); 51px kit icon button */
   #mic { flex:none; width:51px; height:51px; padding:9px; box-sizing:border-box; border-radius:8px; }
-  #mic .slash { display:block; } #mic.on .slash { display:none; }
-  #meter { display:block; width:100%; height:28px; margin:0 0 2px; background:#fff; border-radius:4px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); opacity:.45; }
-  #soundpanel.live #meter { opacity:1; }
+  .mic .slash { display:block; } .mic.on .slash { display:none; }
+  /* the sound panel has its own mic (64px, as on every open panel); the top one hides while the panel is open (user, 2026-12-08).
+     The level meter was removed from the panel (user, 2026-12-08). */
+  #panel:has(#soundpanel:not(.collapsed)) #mic { display:none; }
+  #soundrow { display:flex; align-items:center; gap:12px; }
+  #mic2 { flex:none; width:var(--sw); height:var(--sw); padding:12px; aspect-ratio:auto; box-sizing:border-box; border-radius:8px; }
+  #soundrow #fx { flex:1; margin-top:0; }
   #fx { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
   #fx button { flex:1 1 auto; font:inherit; font-size:16.5px; color:var(--text); background:#fff; border:1px solid var(--border-strong); border-radius:5px; padding:5px 8px; cursor:pointer; }
   #fx button:hover { background:var(--bg); }
@@ -207,8 +211,8 @@
       <a href="https://chaimgoodmanstrauss.com/4-d-l-o/" target="_blank" rel="noopener">More about the 4DLO</a>
     </div>
   </div>
-  <em>Make some funny noises!</em>
-  <button id="mic" class="ib" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+  <em>Make funny noises<br>in the fourth dimension!</em>
+  <button id="mic" class="ib mic" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
   </div>
   <div id="cpanels">
   <section class="plate cpanel" data-key="file" data-name="save, load and undo"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><rect x="8" y="13" width="8" height="5" rx=".5"/></svg></button><div class="pbody">
@@ -231,15 +235,15 @@
     </div>
   </div></section>
   <section class="plate cpanel" id="soundpanel" data-key="sound" data-name="sound to light"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h0"/></svg></button><div class="pbody">
-    <canvas id="meter" width="276" height="56" aria-hidden="true"></canvas>
-    <div id="fx" role="group" aria-label="Effect"></div>
+    <div id="soundrow"><button id="mic2" class="ib mic" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+    <div id="fx" role="group" aria-label="Effect"></div></div>
   </div></section>
   </div>
   </div>
 </div>
 <div id="toast"></div>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071758" } }</script>
-<script type="module" src="js/main.js?v=202612072340"></script>
+<script type="module" src="js/main.js?v=202612081400"></script>
 <script>
   // site badges (not when embedded in a WordPress page, ?embed): the gallery button, and where the under-construction
   // sign was, a link to the archived original 4DLO viewer (user, 2026-12-07)
