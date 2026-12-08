@@ -2,7 +2,7 @@
 // (n, m in 1,2,3,4,6; each dropping groups that act on the oriented edges like a larger one), plus the catalog
 // conjugated by o (h: q -> q·O) marked " ^o", cut to one per edge action up to the 1152 congruences of the 24-cell
 // (plain catalog first, so a ^o entry appears only when it is new). Sorted as in SoT ch. 26 (see sortKey). Run: node notes/make-catalog.mjs
-import { VERTS, buildGroups, simplifyGroups, dartOrbits, edgeOrbits, fullGroup, congruenceKey, closure } from '../js/cell24.js';
+import { VERTS, buildGroups, simplifyGroups, dartOrbits, edgeOrbits, fullGroup, congruenceKey, closure, rotationRule, isRotation } from '../js/cell24.js';
 import fs from 'fs';
 const FULL = fullGroup(), out = [], seen = new Set();
 const compose = (p, q) => q.map(x => p[x]);
@@ -11,11 +11,27 @@ function gensOf(els) {
   for (const p of els) if (!have.has(p.join())) { gens.push(p); have = new Set(closure(gens).map(p => p.join())); }
   return gens;
 }
+// Dropped (user, 2026-12-08, "remove the smaller ones"): groups whose edge action is that of a larger menu group, up to
+// congruence: ± [T × T] (288) acts like twentyfourcell (576), ±1/3 [T × T] (96) like compound of three hypercubes (192).
+const DROP = new Set(['± [T × T]', '±1/3 [T × T]']);
+// name of a group: a catalog group (n, m in 1,2,3,4,6, either list) conjugate to it in the 1152 symmetries
+const NAMED = [false, true].flatMap(conj => buildGroups(conj).map(g => ({ name: g.name + (conj ? ' ^o' : ''), set: new Set(g.elements.map(p => p.join())) })));
+const inv = p => { const q = []; p.forEach((x, i) => q[x] = i); return q; };
+function nameOf(els) {
+  for (const g of NAMED) if (g.set.size === els.length)
+    for (const h of FULL) { const hi = inv(h); if (els.every(p => g.set.has(compose(compose(h, p), hi).join()))) return g.name; }
+  return null;
+}
 for (const conj of [false, true]) for (const g of simplifyGroups(buildGroups(conj))) {
   const k = congruenceKey(dartOrbits(g.elements), FULL);
   if (seen.has(k)) continue;
+  if (!conj && DROP.has(g.name)) { seen.add(k); continue; }
   seen.add(k);
-  out.push({ name: g.name + (conj ? ' ^o' : ''), order: g.order, orbits: edgeOrbits(g.elements).length, gens: gensOf(g.elements) });
+  // rotation rule (user, 2026-12-08): offer the largest rotation group with this pattern under its catalog name, or drop it
+  const R = rotationRule(g.elements);
+  if (!R) continue;
+  const own = g.name + (conj ? ' ^o' : ''), name = g.elements.every(isRotation) ? own : nameOf(R) ?? 'rotations of ' + own;
+  out.push({ name, order: R.length, orbits: edgeOrbits(R).length, gens: gensOf(R) });
 }
 // Order as in The Symmetries of Things, ch. 26 tables (user, 2026-12-07): by the left factor X, then the right
 // factor Y (each O, T, D, C, then its subscript), then the rest: ± before +, then the fraction (±, ±1/2, ±1/3, ...),

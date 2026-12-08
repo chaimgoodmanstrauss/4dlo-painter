@@ -249,3 +249,25 @@ export function oldGroups() {
   }
   return out;
 }
+
+// ---- rotation rule (user, 2026-12-08: "we want largest rotation group only", applied to every group offered) ----
+// sign of the determinant of a symmetry, from the images of 1, i, j, k (vertices 0, 2, 4, 6)
+export function isRotation(p) {
+  const m = [0, 2, 4, 6].map(i => VERTS[p[i]].slice());
+  let d = 1;
+  for (let i = 0; i < 4; i++) {
+    let q = i; for (let r = i; r < 4; r++) if (Math.abs(m[r][i]) > Math.abs(m[q][i])) q = r;
+    if (q !== i) { [m[q], m[i]] = [m[i], m[q]]; d = -d; }
+    d *= m[i][i];
+    for (let r = i + 1; r < 4; r++) { const f = m[r][i] / m[i][i]; for (let c = i; c < 4; c++) m[r][c] -= f * m[i][c]; }
+  }
+  return d > 0;
+}
+// The group offered for the pattern (dart orbits) of a group: the largest rotation group with the same dart orbits,
+// or null when no rotation group has them (its rotations split some orbit).
+export function rotationRule(els) {
+  const lab = dartOrbits(els);
+  const keep = p => { for (let d = 0; d < 192; d++) { const [e2, r] = edgeImage(p, d >> 1); if (lab[2 * e2 + ((d & 1) ^ (r ? 1 : 0))] !== lab[d]) return false; } return true; };
+  const R = fullGroup().filter(p => isRotation(p) && keep(p));
+  return dartOrbits(R).join() === lab.join() ? R : null;
+}

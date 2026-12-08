@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js?v=202612081200';
 import GUI from '../lib/lil-gui.esm.min.js?v=202612071758';
-import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612071758';
-import OLD_GROUPS from './oldgroups.js?v=202612071758';
-import CATALOG from './catalog.js?v=202612071758';
-import { createSound, EFFECTS } from './sound.js?v=202612081330';
+import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612081800';
+import OLD_GROUPS from './oldgroups.js?v=202612081800';
+import CATALOG from './catalog.js?v=202612081800';
+import { createSound, EFFECTS, EFFECT_ICONS } from './sound.js?v=202612081630';
 
 // sound to light (js/sound.js); its panel is wired up just before 'go'
 const soundRGB = [0, 0, 0, 1];          // sound.color writes colour + alpha
@@ -25,7 +25,9 @@ const APP = '4dlo-painter';
 // cut down to one per edge action up to congruence. Generated into oldgroups.js by notes/make-oldgroups.mjs.
 // Menu trimmed (user, 2026-12-07): everything from the top down to 'cycles' removed, except 'all cycles', which is
 // renamed 'cycles'. The removed groups are still in oldgroups.js (and the general list has their actions).
-const MENU_DROP = new Set(['gray codes (single edges)', 'octahedron', 'octahedron ^o', 'rot4', 'rightW', 'cycles']);
+// 'twentyfourcell ^o' dropped (user, 2026-12-08, "remove the smaller ones"): it acts on the edges like the general list's
+// ±1/2 [O × O] · 2 (1152), up to congruence.
+const MENU_DROP = new Set(['gray codes (single edges)', 'octahedron', 'octahedron ^o', 'rot4', 'rightW', 'cycles', 'twentyfourcell ^o']);
 const MENU_RENAME = { 'all cycles': 'cycles' };
 const GROUPS = OLD_GROUPS.filter(g => !MENU_DROP.has(g.name))
   .map(g => ({ name: MENU_RENAME[g.name] || g.name, order: g.order, elements: closure(g.gens), blank: new Set(g.blank || []) }));
@@ -751,7 +753,9 @@ function cornerLabels() {
 function renderPad() {
   const k = pad.firstChild;
   k.style.left = (P['roll 1000 to 0100 by'] * 100) + '%'; k.style.top = ((1 - P['roll 1000 to 1111 by']) * 100) + '%';
+  qPlace?.();                      // keep the 1000 -> q box near the knob (set once the box exists; var: no TDZ)
 }
+var qPlace = null;
 let layoutQueued = false;            // relayout at most once a frame, however fast pointer events come
 function relayoutSoon() { if (!layoutQueued) { layoutQueued = true; requestAnimationFrame(() => { layoutQueued = false; relayout(); }); } }
 let padVel = [0, 0], padSamples = [];
@@ -809,8 +813,20 @@ function showQBox() {
   const on = padAtRest() && (qOver || qFocused());
   if (on && qRow.hidden) { fillQ(); qPoke(); }
   qRow.hidden = !on;
-  if (!on) clearTimeout(qIdle);
+  if (!on) clearTimeout(qIdle); else placeQ();
 }
+// the box sits near the knob but clear of it (user, 2026-12-08): just above it when the knob is in the pad's lower half,
+// just below it otherwise, kept inside the 4D rotation panel
+function placeQ() {
+  if (qRow.hidden) return;
+  const body = qRow.offsetParent; if (!body) return;
+  const br = body.getBoundingClientRect(), kr = pad.firstChild.getBoundingClientRect(), pr = pad.getBoundingClientRect();
+  const ky = (kr.top + kr.bottom) / 2 - br.top, h = qRow.offsetHeight, gap = 16;
+  let top = (kr.top + kr.bottom) / 2 > (pr.top + pr.bottom) / 2 ? ky - gap - h : ky + gap;
+  top = Math.max(0, Math.min(body.clientHeight - h, top));
+  qRow.style.top = top + 'px'; qRow.style.bottom = 'auto';
+}
+qPlace = placeQ;
 for (const el of [pad, qRow]) {
   el.addEventListener('pointerenter', () => { qOver = true; showQBox(); });
   el.addEventListener('pointerleave', e => {
@@ -877,6 +893,11 @@ function collectState() {
 function applyState(o) {
   if (o.group === 'hypercube') o = { ...o, group: 'compound of three hypercubes' };   // renamed 2026-12-07; old saved states still load
   if (o.group === 'all cycles') o = { ...o, group: 'cycles' };                           // renamed 2026-12-07
+  // groups removed 2026-12-08 (same pattern as a larger group; then the rotation rule: largest rotation group per pattern)
+  const DROPPED = { 'twentyfourcell ^o': '±1/2 [O × O]', '± [T × T]': 'twentyfourcell', '±1/3 [T × T]': 'compound of three hypercubes',
+    '±1/2 [O × O] · 2': '±1/2 [O × O]', '±1/6 [O × O] · 2': '±1/6 [O × O]', '±1/24 [O × O] · 2': '±1/24 [O × O]', '+1/24 [O × O] · 2': '+1/24 [O × O]',
+    '±1/12 [T × T̄] · 2': '±1/24 [O × O] ^o', '±1/2 [D8̄ × D8̄] · 2': 'rotations of ±1/2 [D8̄ × D8̄] · 2', '±1/4 [D8 × D8̄] · 2': 'rotations of ±1/4 [D8 × D8̄] · 2' };
+  if (o.group in DROPPED) o = { ...o, group: DROPPED[o.group] };                           // removed 2026-12-08: same edge action, larger group
   if (o.gradients) { GR = o.gradients.slice(0, DEFAULT_GRADIENTS.length).map(st => ({ stops: st.map(([p, h, a]) => mkStop(p, h, a ?? 1)) })); GR.forEach((_, g) => rebuildLUT(g)); }
   const gi = GROUPS.findIndex(g => g.name === o.group), ci = gi < 0 ? catGroups().findIndex(g => g.name === o.group) : -1;
   if (gi >= 0) { P.group = lastMenu = gi; genPick = null; closeGeneral(); }
@@ -1100,13 +1121,9 @@ addEventListener('keydown', e => {
 // two mic buttons: the top one, and the sound panel's own (the top one hides while that panel is open: index.html CSS);
 // the level meter was removed (user, 2026-12-08)
 const micBtns = [document.getElementById('mic'), document.getElementById('mic2')], fxRow = document.getElementById('fx');   // sensitivity slider removed (user, 2026-12-07); sens stays .5
-EFFECTS.forEach(([name, tipText]) => {
-  const bt = document.createElement('button');
-  bt.type = 'button'; bt.textContent = name; bt.dataset.tip = tipText; bt.setAttribute('aria-label', tipText);
-  bt.classList.toggle('on', name === sound.S.effect);
-  bt.onclick = () => { sound.setEffect(name); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === bt)); bt.blur(); saveSoon(); };
-  fxRow.appendChild(bt);
-});
+// effects: little icons, names in hover tips (kit cgsUI.choices, a UI standard from here, user 2026-12-08); two to a row beside the mic
+const fxChoice = cgsUI.choices({ el: fxRow, cols: 2, value: sound.S.effect, onPick: name => { sound.setEffect(name); saveSoon(); },
+  items: EFFECTS.map(([name, tipText]) => ({ key: name, icon: EFFECT_ICONS[name], name: name[0].toUpperCase() + name.slice(1), tip: tipText.replace(/^[^:]*:\s*/, '') })) });
 micBtns.forEach(b => { b.onclick = () => { sound.toggle(); b.blur(); }; });
 
 // ---------------- view momentum: a fling keeps the view turning, no decay, capped speed (user, 2026-12-07) ----------------
@@ -1194,7 +1211,8 @@ function setCollapsed(p, on) {
 function arrangeIcons() {
   const box = document.getElementById('cpanels');
   box.querySelectorAll('.rowbreak').forEach(x => x.remove());
-  const shut = cpanels.filter(p => p.classList.contains('collapsed'));
+  const mic = document.getElementById('mic'), soundShut = document.getElementById('soundpanel').classList.contains('collapsed');
+  const shut = (soundShut ? [mic] : []).concat(cpanels.filter(p => p.classList.contains('collapsed')));   // the mic is the first icon while the sound panel is closed (user, 2026-12-08)
   const open = cpanels.filter(p => !p.classList.contains('collapsed'))
     .sort((a, b) => (openOrder.indexOf(a.dataset.key) + 99) % 99 - (openOrder.indexOf(b.dataset.key) + 99) % 99);
   let n = 0;
@@ -1227,7 +1245,7 @@ applyState = o => {
   if (u.collapsed && u.panelsV >= 2) cpanels.forEach(p => setCollapsed(p, u.collapsed.includes(p.dataset.key)));
   if (Array.isArray(u.openOrder)) openOrder = u.openOrder.filter(k => cpanels.some(p => p.dataset.key === k && !p.classList.contains('collapsed')));
   arrangeIcons();
-  if (u.effect) { sound.setEffect(u.effect); fxRow.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === sound.S.effect)); }
+  if (u.effect) { sound.setEffect(u.effect); fxChoice.set(sound.S.effect); }
   if (u.clear) { clearBrush = true; renderPalette(); }
   if (u.padVel) padVel = u.padVel.slice();
   if (u.orbitW) orbitW.fromArray(u.orbitW); else if (u.orbitVel) velToW(...u.orbitVel);   // orbitVel: older [dθ, dφ] form

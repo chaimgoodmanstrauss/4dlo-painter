@@ -33,6 +33,13 @@ const BLACK_FADE = .5, COLOR_FADE = .5; // seconds: black -> translucent, then t
 const VIB_HZ = 9, VIB_DEPTH = .9;      // pulse vibrato: 1/9 s period; how deep the intensity trembles (.9: nearly dark in the troughs)
 const ORB_FLOOR = .2;                  // pulse: every orbit answers every pitch this much; its own pitches at full
 const SPEC_RELEASE = 3;                // spectrum's own held level falls this much a second (quick: follows pitch changes)
+// icons for the effect buttons (kit cgsUI.choices: icons, names in hover tips; user 2026-12-08)
+export const EFFECT_ICONS = {
+  "fire": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.3 2.4-5.4 3.8-8.3.4 1.9 1.4 3 2.6 3.6C12 7 12.6 4.6 14.6 3c.2 3.4 3.9 5.8 3.9 11.6 0 3.8-2.6 6.4-6.5 6.4z\"/><path d=\"M12 21c-1.6 0-2.8-1.1-2.8-2.8 0-1.8 1.6-2.7 2.3-4.4.9 1.2 3.3 2.3 3.3 4.4 0 1.7-1.2 2.8-2.8 2.8z\"/></svg>",
+  "spectrum": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 20h18\"/><path d=\"M3 17c2.5 0 2.5-9 5-9s2.5 7 4.5 7 2-11 4.5-11 2.5 13 4 13\"/></svg>",
+  "balls": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 21h18\"/><circle cx=\"18\" cy=\"7.5\" r=\"2.8\"/><path d=\"M4 20.5C5 13 7.5 9.5 11 9\" stroke-dasharray=\"1.2 2.6\"/><circle cx=\"12.6\" cy=\"9\" r=\".1\"/></svg>",
+  "pulse": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3.2\"/><path d=\"M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14\"/></svg>"
+};
 export const EFFECTS = [
   ['fire', 'Fire: sound sparks heat that rises along each edge, each orbit in its own colour'],
   ['spectrum', 'Spectrum: low to high frequencies along each edge'],
