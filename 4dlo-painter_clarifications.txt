@@ -10,3 +10,4 @@
 * 2026-12-08 08:30 Q: "Remove the orbits -- just the basic 24 cell for that one" (spectrum) — which? A: Ignore orbits in colour (spectrum colours every painted edge the same way, from the whole gradient; shape and painting unchanged)
 * 2026-12-08 08:41 Q: spectrum "doesn't seem to work well" — after reload (stale main.js cache fixed), what's wrong? A: works fine, no worry
 * 2026-12-08 09:22 Q: floppy disk icon for the file panel — replace with? A: Folder
+* 2026-12-08 17:45 Q: the 3-line tagline does not fit beside 4DLO; how should it fit? A: "shrink font of tagline. Also make default opening " (message cut off)

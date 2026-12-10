@@ -18,7 +18,7 @@
   /* panel styling follows Square Squash (claris-recursion/index.html) */
   :root { --surface:#fff; --bg:#f7f7f8; --border:#e5e7eb; --border-strong:#d1d5db; --text-muted:#6b7280; --text:#16181d; --accent:#4f46e5; }
   html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; }
-  body { position:fixed; inset:0; font:18px/1.35 system-ui, -apple-system, sans-serif; color:var(--text); background:#170630;
+  body { position:fixed; inset:0; font:18px/1.35 var(--cgs-font); color:var(--text); background:#170630;
          display:flex; -webkit-text-size-adjust:100%; }
   #stage { flex:1; position:relative; min-width:0; touch-action:none; }
   #stage canvas { display:block; width:100%; height:100%; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
@@ -59,7 +59,7 @@
   #presets .ib { position:relative; padding:0; overflow:hidden; background:#170630; }
   #presets .ib img { width:100%; height:100%; display:block; pointer-events:none; }
   #presets .x { position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:rgba(255,255,255,.9); color:#444;
-                font:13px/16px system-ui, sans-serif; text-align:center; opacity:0; transition:opacity .12s; }
+                font:13px/16px var(--cgs-font); text-align:center; opacity:0; transition:opacity .12s; }
   #presets .ib:hover .x { opacity:1; }
   @media (pointer: coarse) { #presets .x { opacity:.8; width:20px; height:20px; line-height:20px; } }
   #saverow { display:grid; grid-template-columns:repeat(3, var(--sw)); gap:10px 14px; justify-content:center; padding:0 2px; position:relative; }
@@ -102,7 +102,7 @@
   /* lil-gui, restyled to sit on a plate */
   #gui .lil-gui { --background-color:transparent; --widget-color:#fff; --hover-color:#f3f4f6; --focus-color:#fff; --number-color:var(--accent);
                   --string-color:var(--text); --text-color:var(--text); --title-background-color:transparent; --title-text-color:var(--text-muted);
-                  --font-family:system-ui, -apple-system, sans-serif; --font-size:18px; --input-font-size:18px; --widget-height:32px;
+                  --font-family:var(--cgs-font); --font-size:18px; --input-font-size:18px; --widget-height:32px;
                   --name-width:42%; --slider-knob-width:3px; --padding:5px; --spacing:6px; --widget-border-radius:5px; --folder-indent:0px; }
   #gui .lil-gui.root { width:100% !important; }
   #gui .lil-gui.root > .title { display:none; }
@@ -158,7 +158,7 @@
   @media (max-width: 700px) { body { flex-direction:column; } #panel { width:100%; height:45%; border-left:0; border-top:1px solid var(--border); } }
   /* app title: white, upper left over the dark view (ui-guidelines "App title over a dark canvas"; user, 2026-12-07) */
   #apptitle { position:fixed; top:calc(20px + env(safe-area-inset-top)); left:calc(20px + env(safe-area-inset-left)); z-index:5; user-select:none; }
-  #apptitle .big { font:600 clamp(24px, 2.6vw, 40px)/1.15 system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; letter-spacing:.01em; color:#fff; opacity:.92; white-space:nowrap;
+  #apptitle .big { font:600 clamp(24px, 2.6vw, 40px)/1.15 var(--cgs-font); letter-spacing:.01em; color:#fff; opacity:.92; white-space:nowrap;
                    text-shadow:0 0 4px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.45), 0 2px 28px rgba(0,0,0,.4); }
   /* hovering the title shows its links (as Chair44 drawer's title panel: dark gray, light text, small shadow to the SE) */
   .titleLinks { display:none; position:absolute; left:0; top:100%; margin-top:14px; white-space:nowrap; text-align:left;
@@ -167,11 +167,10 @@
   .titleLinks::before { content:""; position:absolute; left:0; right:0; top:-16px; height:16px; }   /* hover bridge */
   .titleLinks a { display:block; color:#e6e9ef; text-decoration:none; }
   .titleLinks a:hover { text-decoration:underline; }
-  #apptitle:hover .titleLinks, #paneltitle:hover .titleLinks { display:block; }
-  /* "4DLO" at the top of the panel, with the same links pop-up as the title (user, 2026-12-07) */
+  #apptitle:hover .titleLinks { display:block; }
+  /* "4DLO" at the top of the panel; its links pop-up was removed (user, 2026-12-08) */
   #paneltitle { position:relative; z-index:6; align-self:center;   /* centred on the line (was top), user 2026-12-08 */ user-select:none; cursor:default; }
-  #paneltitle .big { font:600 38px/1   /* larger (was 28.5px), user 2026-12-08 */ system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; color:var(--text); }
-  #paneltitle .titleLinks { position:fixed; top:calc(62px + env(safe-area-inset-top)); right:calc(16px + env(safe-area-inset-right)); left:auto; margin-top:0; }   /* fixed, so the panel (overflow:auto) does not clip it; it opens leftward over the view */
+  #paneltitle .big { font:600 38px/1   /* larger (was 28.5px), user 2026-12-08 */ var(--cgs-font); color:var(--text); }
   /* sound to light panel (js/sound.js) */
   .sndhead { display:flex; align-items:center; gap:10px; padding:4px 4px 0; }
   .sndhead .lbl { font-weight:600; font-size:18px; flex:1; }
@@ -183,14 +182,17 @@
   /* the sound panel has its own mic (64px, as on every open panel); the top one hides while the panel is open (user, 2026-12-08).
      The level meter was removed from the panel (user, 2026-12-08). */
   #panel:has(#soundpanel:not(.collapsed)) #mic { display:none; }
-  #soundrow { display:flex; align-items:center; justify-content:space-evenly; gap:12px; padding:2px 4px 8px; }   /* mic, then the effects' subpanel, spaced evenly (user, 2026-12-08) */
-  #mic2 { flex:none; }   /* the kit's open-panel button (.cgs-ib.cgs-big, 64px) */
+  /* sound panel as the user's picture (2026-12-08): no row under the panel's icon; the mic (51px, as the effect buttons)
+     and the effects' subpanel sit on the icon's line, to its right */
+  #soundpanel:not(.collapsed) { padding-top:0; }
+  #soundrow { display:flex; align-items:center; justify-content:flex-start; gap:26px; padding:8px 0 12px 51px; }
+  #mic2 { flex:none; }
 
   /* effect buttons: the kit's cgsUI.choices (icons, names in hover tips; user 2026-12-08) */
   body.embed #apptitle { display:none; }
   /* top of the panel: 4DLO, the tag line and the mic on one line; the save row spread to the plates' width below it */
-  #titlerow { display:flex; align-items:center; gap:10px; padding:0 2px; margin-bottom:16px; }   /* more space before the buttons (user, 2026-12-07) */
-  #titlerow em { flex:1; min-width:0; text-align:left; font-size:17px; line-height:1.25;   /* two lines beside 4DLO (user, 2026-12-08); 17.5px wraps to three */ color:var(--text-muted); }
+  #titlerow { display:flex; align-items:center; justify-content:center; gap:8px;   /* centred: the nowrap tagline is wider than the row in Plus Jakarta Sans (user, 2026-12-08) */ padding:0 2px; margin-bottom:16px; }   /* more space before the buttons (user, 2026-12-07) */
+  #titlerow em { flex:none; text-align:left; font-size:12.5px;   /* shrunk so the three lines fit beside 4DLO (user, 2026-12-08; below the 16.5px floor by their choice) */ line-height:1.25; white-space:nowrap;   /* exactly the lines of the <br>s, whatever the font's width (user, 2026-12-08) */ color:var(--text-muted); }
 </style>
 </head>
 <body>
@@ -204,13 +206,8 @@
 </div>
 <div id="panel">
   <div id="titlerow">
-  <div id="paneltitle"><span class="big">4DLO</span>
-    <div class="titleLinks">
-      <a href="https://archive.bridgesmathart.org/2026/bridges2026-237.html" target="_blank" rel="noopener">The 4DLO and Other Tubing Models of S³ Symmetry (Bridges 2026)</a>
-      <a href="https://chaimgoodmanstrauss.com/4-d-l-o/" target="_blank" rel="noopener">More about the 4DLO</a>
-    </div>
-  </div>
-  <em>Make funny noises in<br>the fourth dimension!</em>
+  <div id="paneltitle"><span class="big">4DLO</span></div>
+  <em>Play some music<br>or make some funny noises<br>in the fourth dimension</em>
   </div>
   <div id="cpanels">
   <button id="mic" class="ib mic" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
@@ -234,7 +231,7 @@
     </div>
   </div></section>
   <section class="plate cpanel" id="soundpanel" data-key="sound" data-name="sound to light"><button type="button" class="ptog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h0"/></svg></button><div class="pbody">
-    <div id="soundrow"><button id="mic2" class="cgs-ib cgs-big mic" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+    <div id="soundrow"><button id="mic2" class="cgs-ib mic" type="button" aria-pressed="false" aria-label="Listen to the microphone" data-tip="Listen to the microphone (asks permission the first time)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
     <div id="fx" aria-label="Effect"></div></div>
   </div></section>
   </div>
@@ -242,7 +239,7 @@
 </div>
 <div id="toast"></div>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js?v=202612071758" } }</script>
-<script type="module" src="js/main.js?v=202612081900"></script>
+<script type="module" src="js/main.js?v=202612101200"></script>
 <script src="https://chaimgoodmanstrauss.com/cgs-visit.js" data-app="4dlo" defer></script>
 <script>
   // site badges (not when embedded in a WordPress page, ?embed): the gallery button, and where the under-construction

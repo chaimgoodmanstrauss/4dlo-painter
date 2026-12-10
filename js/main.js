@@ -9,7 +9,7 @@ import GUI from '../lib/lil-gui.esm.min.js?v=202612071758';
 import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612081800';
 import OLD_GROUPS from './oldgroups.js?v=202612081800';
 import CATALOG from './catalog.js?v=202612081800';
-import { createSound, EFFECTS, EFFECT_ICONS } from './sound.js?v=202612081630';
+import { createSound, EFFECTS, EFFECT_ICONS } from './sound.js?v=202612081740';
 
 // sound to light (js/sound.js); its panel is wired up just before 'go'
 const soundRGB = [0, 0, 0, 1];          // sound.color writes colour + alpha
@@ -420,12 +420,19 @@ function showPreview() {
 }
 const cv = renderer.domElement;
 let down = null;
+// Clicks paint only while the colour panel is open and its swatches are on screen (user, 2026-12-10)
+function colorsVisible() {
+  const cp = document.querySelector('.cpanel[data-key=color]'), sw = document.getElementById('pal'), side = document.getElementById('panel');
+  if (!cp || cp.classList.contains('collapsed') || !sw.offsetParent) return false;
+  const r = sw.getBoundingClientRect(), b = side.getBoundingClientRect();
+  return r.height > 0 && r.bottom > Math.max(0, b.top) && r.top < Math.min(innerHeight, b.bottom);
+}
 cv.addEventListener('pointerdown', ev => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; });
 cv.addEventListener('pointerup', ev => {
   if (!down) return;
   const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t;
   down = null;
-  if (moved > 6 || dt > 700) return;
+  if (moved > 6 || dt > 700 || !colorsVisible()) return;
   const h = pick(ev);
   if (!h) { chain = null; lastTap = null; return; }      // clicking empty space ends a linked chain
   const now = performance.now();
@@ -473,7 +480,7 @@ cv.addEventListener('pointermove', ev => {
   if (ev.pointerType !== 'mouse' || ev.buttons) { cv.style.cursor = ''; if (hover) { hover = null; showPreview(); } return; }
   if (!pendingMove) requestAnimationFrame(() => {
     const e = pendingMove; pendingMove = null;
-    const h = pick(e), er = e.shiftKey || e.altKey;
+    const h = colorsVisible() ? pick(e) : null, er = e.shiftKey || e.altKey;
     cv.style.cursor = h ? BUCKET : '';
     if ((h && hover && h.e === hover.e && h.f === hover.f && er === hoverErase) || (!h && !hover)) return;
     hover = h; hoverErase = er;

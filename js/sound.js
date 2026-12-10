@@ -9,9 +9,9 @@
 //   balls     FFTBouncingBallsColorFunction: a ball per sound onset (the controller spawned one every frame,
 //             threshold unused), its colour from the loudest band within the orbit's slice; gravity really pulls
 //             toward the start (the controller added it the other way), physics in seconds rather than per frame.
-//   pulse     was BassPulseFunction; now a deep, drum-like vibrato (user, 2026-12-07/08): the light trembles 9 times a second, its
-//             colour set by the pitch (the spectrum's centroid, read along the gradient from the orbit's place in it),
-//             its intensity by the volume; each orbit answers its own slice of the pitches in use most (all a little).
+//   pulse     BassPulseFunction: the painting breathes with the bass, a white flash on bass peaks. Restored to this, the
+//             first version (user, 2026-12-08: "pulse mechanism is totally wrong. Turn off vibrato ... restore"); the
+//             vibrato / pitch-colour / per-orbit-pitch versions of 2026-12-07/08 are gone.
 // (beat removed, user 2026-12-07.) Different orbits always get different colours (user, 2026-12-07; except spectrum, 2026-12-08): main.js gives
 // every painted edge an effect slice of its gradient, one per orbit (fxInfo), and the effects colour from that.
 // Levels are auto-gained against a decaying peak (the controller's constants were "not on the same scale"),
@@ -29,9 +29,6 @@ const QUIET_S = 1.2;                   // AUDIO_TIMEOUT_SECONDS (was 2; shorter,
 const RELEASE = .7;                    // held levels fall at most this much a second
 const GREY = .6, CLEAR_A = .35;        // the blank edges' look: 0xcccccc (linear ~.6) at 35% opacity
 const BLACK_FADE = .5, COLOR_FADE = .5; // seconds: black -> translucent, then translucent -> the painting
-// pulse (user 2026-12-08: "deeper and a little slower, like a big drum vibrating"): was 14 Hz, depth .55
-const VIB_HZ = 9, VIB_DEPTH = .9;      // pulse vibrato: 1/9 s period; how deep the intensity trembles (.9: nearly dark in the troughs)
-const ORB_FLOOR = .2;                  // pulse: every orbit answers every pitch this much; its own pitches at full
 const SPEC_RELEASE = 3;                // spectrum's own held level falls this much a second (quick: follows pitch changes)
 // icons for the effect buttons (kit cgsUI.choices: icons, names in hover tips; user 2026-12-08)
 export const EFFECT_ICONS = {
@@ -44,7 +41,7 @@ export const EFFECTS = [
   ['fire', 'Fire: sound sparks heat that rises along each edge, each orbit in its own colour'],
   ['spectrum', 'Spectrum: low to high frequencies along each edge'],
   ['balls', 'Balls: each sound bounces a ball down every edge'],
-  ['pulse', 'Pulse: a deep drum-like vibrato, 9 times a second; colour by pitch, each orbit strongest on its own pitches'],
+  ['pulse', 'Pulse: the painting breathes with the bass'],
 ];
 
 export function createSound({ toast, onChange }) {
@@ -54,11 +51,9 @@ export function createSound({ toast, onChange }) {
   const levS = new Float32Array(NB);  // spectrum's held level: quicker release, so it follows pitch
   const act = new Float32Array(NB);   // recent activity per band (8 s memory): the range of pitches in use
   let rLo = 0, rHi = NB;               // that range, in bands, smoothed: spectrum and pulse spread it across edges / orbits
-  const orbW = new Float32Array(128);  // pulse: each orbit's response to the current pitches (ORB_FLOOR..1)
-  let heldAll = 0, pitch = .5;         // held loudest band; smoothed pitch (0 = 50 Hz .. 1 = 10 kHz, log)
   const band = new Float32Array(NB), prevBand = new Float32Array(NB), db = new Float32Array(NB);
   const noise = new Float32Array(NB).fill(-80);   // each band's ambient level
-  let peakDb = -100, lastLoud = -1e9, now = 0, bass = 0, lastSpawn = -1e9;
+  let peakDb = -100, lastLoud = -1e9, now = 0, bass = 0, bassPeak = 0, bassPeakT = 0, lastSpawn = -1e9;
   const balls = [];
   const fire = new Map();              // orbit -> Float32Array heat cells
   const NF = 32;
@@ -127,17 +122,10 @@ export function createSound({ toast, onChange }) {
     let aLo = 0, aHi = NB; while (aLo < NB - 1 && act[aLo] < .2) aLo++; while (aHi > aLo + 1 && act[aHi - 1] < .2) aHi--;
     if (aHi - aLo < 6) { const c = (aLo + aHi) / 2; aLo = Math.max(0, Math.min(NB - 6, c - 3)); aHi = aLo + 6; }
     rLo += (aLo - rLo) * Math.min(1, dt / .5); rHi += (aHi - rHi) * Math.min(1, dt / .5);
-    // pulse: orbit o of n listens most to its own slice of that range
-    let lmax = .05; for (let b = 0; b < NB; b++) lmax = Math.max(lmax, lev[b]);
-    for (let o = 0; o < Math.min(nOrbits, orbW.length); o++) {
-      const a = rLo + (rHi - rLo) * o / nOrbits, z = rLo + (rHi - rLo) * (o + 1) / nOrbits;
-      let m = 0; for (let b = Math.floor(a); b < Math.max(Math.floor(a) + 1, Math.ceil(z)); b++) m = Math.max(m, lev[Math.min(NB - 1, b)]);
-      orbW[o] = ORB_FLOOR + (1 - ORB_FLOOR) * Math.min(1, m / lmax);
-    }
     let bs = 0; for (let b = 0; b < 5; b++) bs += band[b]; bass = bs / 5;
-    let ha = 0, cw = 0, cs = 0; for (let b = 0; b < NB; b++) { ha = Math.max(ha, lev[b]); cw += band[b]; cs += band[b] * b; }
-    heldAll = ha;
-    if (cw > .02) pitch += (cs / cw / (NB - 1) - pitch) * Math.min(1, dt / .08);   // pitch: the spectrum's centroid, smoothed
+    // pulse: bass peak with hold and decay
+    if (bass > bassPeak) { bassPeak = bass; bassPeakT = now; }
+    else if (now - bassPeakT > .2) bassPeak *= Math.exp(-dt * 6);
     if (mx > .3) lastLoud = now;
     // sound: the effect comes up at once, against black. Quiet: the black fades to translucent, then the colour returns.
     if (now - lastLoud < QUIET_S) {
@@ -232,14 +220,10 @@ export function createSound({ toast, onChange }) {
         fx[0] = r * k; fx[1] = g * k; fx[2] = b * k; break;
       }
       case 'pulse': {
-        // a vibrato (user, 2026-12-07): colour by pitch, read along the whole gradient from the orbit's own place in
-        // it (so orbits still differ), with a slight colour wobble; intensity by volume, trembling 14 times a second.
-        const vib = Math.sin(2 * Math.PI * VIB_HZ * now);
-        let u = F.s + pitch + .03 * vib; u -= Math.floor(u);
-        const lut = F.lut, c = lut[Math.min(lut.length - 1, Math.round(u * (lut.length - 1)))];
-        const mx = Math.max(c[0], c[1], c[2], 1e-3), mn = Math.min(c[0], c[1], c[2]);
-        for (let j = 0; j < 3; j++) fx[j] = Math.max(0, (c[j] - .7 * mn) / (mx - .7 * mn + 1e-3));   // vibrant: full brightness and saturation
-        L = Math.min(1, 1.6 * heldAll) * orbW[F.o % orbW.length] * (1 - VIB_DEPTH * (.5 + .5 * vib));   // each orbit strongest on its own pitches
+        // the original (restored 2026-12-08): the painting's own rolling colours, as bright as the bass, white flash on bass peaks
+        const c = rolling(F, t, phase);
+        const k = .06 + Math.min(1, bass * 1.3), w = bass > .3 && bass >= bassPeak * .9 ? bass * .45 : 0;
+        for (let j = 0; j < 3; j++) fx[j] = Math.min(1, c[j] * k + w);
         break;
       }
     }
