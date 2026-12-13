@@ -88,7 +88,8 @@ const cssGradient = gr => 'linear-gradient(to right,' +
 const P = {
   group: DEFAULT_GROUP, 'show axes': false,   // axes hidden, no checkbox (user, 2026-12-07)
   roll: true, 'roll speed': .25, 'link edges': false,
-  'roll 1000 to 0100 by': .1, 'roll 1000 to 1111 by': .1, 'multiplying on the': 'right',
+  'roll 1000 to 0100 by': 0, 'roll 1000 to 1111 by': 0,   // start at 1000 -> 1000 (user, 2026-12-13)
+  'multiplying on the': 'right',
 };
 let cur = 0;                          // selected gradient
 let sel = GR[0].stops[0];             // selected stop of the selected gradient
