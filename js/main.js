@@ -605,7 +605,7 @@ const MAX_DRIFTS = 2;
 // drift too; user 2026-12-07: "no friction and slow flings"). A drift keeps its speed until that control is pressed again.
 const PART = { sq: ['vh', 'vs'], tone: ['vv'], alpha: ['va'] };
 cp = cgsUI.colorPicker({
-  el: document.getElementById('picker'), color: sel, maxSpeed: MAX_COL,
+  el: document.getElementById('picker'), color: sel, maxSpeed: MAX_COL, momentum: true,   // flings drift (user asked, 2026-12-07)
   onInput: () => gradientEdited(),
   onGrab(part) {
     const d = drifts.get(sel); if (!d) return;
