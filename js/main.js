@@ -9,10 +9,10 @@ import GUI from '../lib/lil-gui.esm.min.js?v=202612071758';
 import { VERTS, EDGES, closure, edgeOrbits, edgeImage, orbit, qmul, dartOrbits } from './cell24.js?v=202612081800';
 import OLD_GROUPS from './oldgroups.js?v=202612081800';
 import CATALOG from './catalog.js?v=202612081800';
-import { createSound, EFFECTS, EFFECT_ICONS } from './sound.js?v=202612081740';
+import { createSound, EFFECTS, EFFECT_ICONS } from './sound.js?v=202612141715';
 
 // sound to light (js/sound.js); its panel is wired up just before 'go'
-const soundRGB = [0, 0, 0, 1];          // sound.color writes colour + alpha
+const soundRGB = [0, 0, 0, 1];          // sound.color writes color + alpha
 const sound = createSound({ toast, onChange: () => {
   micBtns.forEach(b => { b.classList.toggle('on', sound.active); b.setAttribute('aria-pressed', sound.active); });
   document.getElementById('soundpanel').classList.toggle('live', sound.active);
@@ -56,7 +56,7 @@ function hsv2rgb(h, s, v) {         // all in [0,1] -> [0,1]^3
   return [f(5), f(3), f(1)];
 }
 const toHex = c => '#' + c.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
-// a stop: place p, colour h s v, opacity a (the opacity strip beside brightness, user 2026-12-07; 1 = solid)
+// a stop: place p, color h s v, opacity a (the opacity strip beside brightness, user 2026-12-07; 1 = solid)
 const mkStop = (p, h, a = 1) => { const [hh, s, v] = rgb2hsv(hex(h)); return { p, h: hh, s, v, a }; };
 let GR = DEFAULT_GRADIENTS.map(st => ({ stops: st.map(([p, h, a]) => mkStop(p, h, a)) }));
 const LUTN = 512;                     // gradient precompute steps (was 64; smoother, user 2026-12-07)
@@ -131,8 +131,8 @@ for (let i = 0; i < IN - 1; i++) for (let j = 0; j < JN - 1; j++) {
   const a = i * JN + j, b = a + 1, c = a + JN, d = c + 1;
   index.push(a, b, d, d, c, a);
 }
-// Colours live in one small texture, a row of JN texels per edge (user, 2026-12-07: lag), instead of a per-vertex
-// colour buffer per tube: every frame the roll uploads 96 x 50 colours in one call, not 96 buffers of 10 identical
+// Colors live in one small texture, a row of JN texels per edge (user, 2026-12-07: lag), instead of a per-vertex
+// color buffer per tube: every frame the roll uploads 96 x 50 colors in one call, not 96 buffers of 10 identical
 // rings each. Half floats, linear values (LUT is linear), sampled along the tube with linear filtering.
 const colTexData = new Uint16Array(JN * 96 * 4);
 const colTex = new THREE.DataTexture(colTexData, JN, 96, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -145,7 +145,7 @@ const tubes = EDGES.map((_, e) => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
-  const uv = new Float32Array(NV * 2);                 // texel centre of this edge's row, step j
+  const uv = new Float32Array(NV * 2);                 // texel center of this edge's row, step j
   for (let i = 0; i < IN; i++) for (let j = 0; j < JN; j++) { uv[(i * JN + j) * 2] = (j + .5) / JN; uv[(i * JN + j) * 2 + 1] = (e + .5) / 96; }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(index);
@@ -180,10 +180,10 @@ function frame(p, q) {
   }
   return B;
 }
-const CENTER = EDGES.map(() => new Float32Array(JN * 3));   // each edge's centreline (for picking)
+const CENTER = EDGES.map(() => new Float32Array(JN * 3));   // each edge's centerline (for picking)
 // Optimized (user, 2026-12-07: "serious lag"): no allocations in the inner loops, and normals straight from the
 // geometry (stereographic projection is conformal, so each ring of a tube lands on a round circle: the normal at a
-// ring point is the direction from that circle's centre) instead of computeVertexNormals on all 96 tubes.
+// ring point is the direction from that circle's center) instead of computeVertexNormals on all 96 tubes.
 const UC = Float64Array.from({ length: IN }, (_, i) => Math.cos(2 * Math.PI * i / (IN - 1)));
 const US = Float64Array.from({ length: IN }, (_, i) => Math.sin(2 * Math.PI * i / (IN - 1)));
 function layoutTubes() {
@@ -205,7 +205,7 @@ function layoutTubes() {
         pos[k + 1] = (cw * c2 + cu * e2[2] + su * e3[2]) / d;
         pos[k + 2] = (cw * c3 + cu * e2[3] + su * e3[3]) / d;
       }
-      // centre of this ring's circle: circumcentre of ring points 0, 3, 6
+      // center of this ring's circle: circumcenter of ring points 0, 3, 6
       const A = j * 3, B = (3 * JN + j) * 3, D = (6 * JN + j) * 3;
       const ax = pos[B] - pos[A], ay = pos[B + 1] - pos[A + 1], az = pos[B + 2] - pos[A + 2];
       const bx = pos[D] - pos[A], by = pos[D + 1] - pos[A + 1], bz = pos[D + 2] - pos[A + 2];
@@ -260,7 +260,7 @@ function depthSort() {
 // color every edge from a paint array (the committed one, or a hover preview)
 let shownRadius = new Array(96).fill(false);
 let shown = PAINT;
-// Sound effects colour each edge ORBIT differently (user, 2026-12-07): the painted orbits of each gradient share it
+// Sound effects color each edge ORBIT differently (user, 2026-12-07): the painted orbits of each gradient share it
 // out, orbit i of n using the slice i/n .. (i+1)/n. Recomputed when the painting or the group changes.
 let fxCache = { paint: null, group: null, F: [] };
 function effectInfo(paint) {
@@ -294,7 +294,7 @@ function colorTubes(paint) {
       if (pt.m) t = 1 - Math.abs(2 * t - 1);                 // reflected in the edge's midpoint (start -> end -> start): see swapsEnds
       let u = t * (pt.c ?? 1) + (pt.s ?? 0) - phase;
       if (u < 0 || u > 1) u -= Math.floor(u);                // wraps round, as the controller's palettes do
-      // blend the two nearest LUT entries: rounding made the rolling colours step ~16 times a second at the
+      // blend the two nearest LUT entries: rounding made the rolling colors step ~16 times a second at the
       // default speed, which read as lag (user, 2026-12-07: "this is laggy")
       const x = u * LUTN, i0 = Math.min(LUTN - 1, Math.floor(x)), w = x - i0, a = lut[i0], b = lut[i0 + 1];
       lutMix[0] = a[0] + (b[0] - a[0]) * w; lutMix[1] = a[1] + (b[1] - a[1]) * w; lutMix[2] = a[2] + (b[2] - a[2]) * w; lutMix[3] = a[3] + (b[3] - a[3]) * w;
@@ -311,7 +311,7 @@ function layoutWithRadii(paint) { const keep = PAINT; PAINT = paint; layoutTubes
 
 // ---------------- painting ----------------
 // Picking in screen space, so edges behind others (and behind the huge tubes near infinity) can be picked too:
-// project every edge's centreline and take the nearest segment within reach of the pointer.
+// project every edge's centerline and take the nearest segment within reach of the pointer.
 const V3 = new THREE.Vector3();
 function pick(ev) {
   const r = renderer.domElement.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
@@ -421,7 +421,7 @@ function showPreview() {
 }
 const cv = renderer.domElement;
 let down = null;
-// Clicks paint only while the colour panel is open and its swatches are on screen (user, 2026-12-10)
+// Clicks paint only while the color panel is open and its swatches are on screen (user, 2026-12-10)
 function colorsVisible() {
   const cp = document.querySelector('.cpanel[data-key=color]'), sw = document.getElementById('pal'), side = document.getElementById('panel');
   if (!cp || cp.classList.contains('collapsed') || !sw.offsetParent) return false;
@@ -583,9 +583,9 @@ bar.addEventListener('pointerdown', ev => {         // click the bar: new stop t
 // standard ui"). It edits the selected stop in place; its flings are handed back here (onFling) so they drift as stops' drifts.
 let cp = null;
 function renderPicker() { if (cp) cp.set(sel); }
-// ---------------- momentum (user, 2026-12-07): the 4D pad, the view and the colour pickers keep moving after a
+// ---------------- momentum (user, 2026-12-07): the 4D pad, the view and the color pickers keep moving after a
 // fling, with no decay, at a capped speed; Space freezes / unfreezes every animation ----------------
-const MAX_PAD = .3, MAX_COL = .3, MAX_ORBIT = .7;     // top speeds: pad and colours in fractions / s, view in rad / s
+const MAX_PAD = .3, MAX_COL = .3, MAX_ORBIT = .7;     // top speeds: pad and colors in fractions / s, view in rad / s
 let frozen = false;
 const cap = (vx, vy, m) => { const s = Math.hypot(vx, vy); return s > m ? [vx * m / s, vy * m / s] : [vx, vy]; };
 // velocity of a drag from its last ~100 ms of samples [t, x, y]
@@ -598,7 +598,7 @@ function flingVel(samples) {
   return [(last[1] - a[1]) / dt, (last[2] - a[2]) / dt];
 }
 const bounce = (x, v) => x < 0 ? [-x, Math.abs(v)] : x > 1 ? [2 - x, -Math.abs(v)] : [x, v];
-// colour drifts: a stop keeps moving in hue / saturation (the square) or brightness (the slider)
+// color drifts: a stop keeps moving in hue / saturation (the square) or brightness (the slider)
 const drifts = new Map();             // stop -> {g, vh, vs, vv, va}, oldest first (va: opacity)
 const MAX_DRIFTS = 2;
 // flings on the picker (cgsUI.momentum inside the kit: speed over the last 400 ms, no minimum speed, so very slow flings
@@ -637,7 +637,7 @@ function stepDrifts(dt) {
   if (touched.has(cur)) { renderBarColors(); if (drifts.has(sel)) renderPicker(); }
   saveSoon();
 }
-function renderBarColors() {        // cheaper than renderBar: just recolour the bar and its stop dots
+function renderBarColors() {        // cheaper than renderBar: just recolor the bar and its stop dots
   bar.style.background = cssGradient(GR[cur]);
   const dots = bar.querySelectorAll('.stop');
   GR[cur].stops.forEach((s, i) => { if (dots[i]) dots[i].style.background = toHex(hsv2rgb(s.h, s.s, s.v)); });
@@ -702,7 +702,7 @@ const groupCtl = gui.add(P, 'group', groupChoices()).onChange(v => {
   if (v === GENERAL) { openGeneral(); return; }               // the painting stays until a group is picked in the list
   lastMenu = v; genPick = null; closeGeneral(); groupPreset();
 });
-groupCtl.domElement.classList.add('nolabel');   // no label, centred (user, 2026-12-07)
+groupCtl.domElement.classList.add('nolabel');   // no label, centered (user, 2026-12-07)
 const genPanel = document.getElementById('genpanel'), genList = document.getElementById('genlist');
 function renderGeneral() {
   genList.replaceChildren(...catGroups().map((g, i) => {
@@ -732,7 +732,7 @@ document.getElementById('genclose').onclick = e => {      // dismiss: back to th
 // off until that tool exists; one gradient per cycle no longer depends on it.
 // 4D rotation, as a plain row of the panel (no folder; user, 2026-12-07): "q•[]" with the pad as [], meaning each
 // vertex q is placed at q·offset; clicking the q flips it to "[]•q" (offset·q). This replaced "multiplying on the".
-// One square pad for both rolls: x = roll 1000 to 0100, y (up) = roll 1000 to 1111; each corner is labelled with
+// One square pad for both rolls: x = roll 1000 to 0100, y (up) = roll 1000 to 1111; each corner is labeled with
 // where the vertex 1000 goes there (the offset quaternion itself, scaled to whole numbers; a bar marks a minus sign)
 const pad = document.createElement('div'); pad.id = 'rollpad';
 pad.setAttribute('role', 'slider'); pad.setAttribute('aria-label', 'Rotate in 4D'); pad.tabIndex = 0;
@@ -1026,7 +1026,7 @@ const pngBlob = () => new Promise(res => {
 // "Save as tubing lengths" (user, 2026-12-07): a text file with the length of every edge's arc as shown (the
 // stereographic image of a great-circle arc is a circular arc, or a straight segment), its bending radius and
 // angle, and how the edges connect at the 24 vertices. Units: the projection's unit sphere (the points of S^3 with
-// first coordinate 0 land at distance 1 from the centre); scale to taste.
+// first coordinate 0 land at distance 1 from the center); scale to taste.
 function tubingText() {
   const off = offsetQ(), P3 = VERTS.map(v => stereo(place(v, off)));
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], len = a => Math.hypot(...a);
@@ -1242,7 +1242,7 @@ collectState = () => ({ ...baseCollect(), ui: {
   collapsed: cpanels.filter(p => p.classList.contains('collapsed')).map(p => p.dataset.key),
   effect: sound.S.effect, clear: clearBrush, panelsV: 2,
   padVel: padVel.map(r4), orbitW: orbitW.toArray().map(r4),
-  // each gradient stop keeps its own colour drift, across reloads too: [gradient, stop index (sorted), dHue, dSat, dBright]
+  // each gradient stop keeps its own color drift, across reloads too: [gradient, stop index (sorted), dHue, dSat, dBright]
   openOrder,
   drifts: [...drifts].map(([st, d]) => [d.g, [...GR[d.g].stops].sort((a, b) => a.p - b.p).indexOf(st), r4(d.vh), r4(d.vs), r4(d.vv), r4(d.va || 0)]).filter(x => x[1] >= 0),
 } });
